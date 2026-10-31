@@ -7,7 +7,7 @@
  */
 
 import { db, doc, setDoc, getDoc } from './firebase.js';
-import { localMonth, offsetMonth, shiftDateMonths, stripUndefined } from './utils.js';
+import { localISODate, localMonth, offsetMonth, shiftDateMonths, stripUndefined } from './utils.js';
 
 const STORAGE_KEY = 'NEXUS_FINANCE_DATA_V1';
 const OWNER_KEY = 'NEXUS_FINANCE_OWNER';
@@ -55,13 +55,17 @@ function normalizeData(parsed) {
         beneficios: { ...base.beneficios, ...(src.beneficios || {}) },
         pessoasPorMes: (src.pessoasPorMes && typeof src.pessoasPorMes === 'object') ? src.pessoasPorMes : {}
     };
-    ARRAY_KEYS.forEach(k => { if (!Array.isArray(out[k])) out[k] = []; });
+    ARRAY_KEYS.forEach(k => {
+        out[k] = Array.isArray(out[k]) ? out[k].filter(item => item && typeof item === 'object') : [];
+    });
 
+    const fallbackDate = localISODate();
     out.despesas.forEach(d => {
+        if (typeof d.data !== 'string' || d.data.length < 7) d.data = fallbackDate;
         if (d.natureza === undefined) d.natureza = d.fixo ? 'fixo_absoluto' : 'variavel';
         else if (d.natureza === 'Fixo') d.natureza = 'fixo_absoluto';
         else if (d.natureza === 'Variável') d.natureza = 'variavel';
-        if (!d.valoresMensais) d.valoresMensais = {};
+        if (!d.valoresMensais || typeof d.valoresMensais !== 'object') d.valoresMensais = {};
         // Conserta texto UTF-8 lido como Latin-1 (só quando há sinais claros de "mojibake")
         if (typeof d.cat === 'string' && /[ÃÂ]/.test(d.cat)) {
             try { d.cat = decodeURIComponent(escape(d.cat)); } catch (e) { /* mantém original */ }
@@ -77,9 +81,18 @@ function normalizeData(parsed) {
         if (c.diaVencimento === undefined && c.vencimento !== undefined) c.diaVencimento = c.vencimento;
     });
 
-    out.receitas.forEach(r => { r.valor = parseFloat(r.valor) || 0; });
-    out.investimentos.forEach(i => { i.valor = parseFloat(i.valor) || 0; });
-    out.vavrGastos.forEach(v => { v.valor = parseFloat(v.valor) || 0; });
+    out.receitas.forEach(r => {
+        if (typeof r.data !== 'string' || r.data.length < 7) r.data = fallbackDate;
+        r.valor = parseFloat(r.valor) || 0;
+    });
+    out.investimentos.forEach(i => {
+        if (typeof i.data !== 'string' || i.data.length < 7) i.data = fallbackDate;
+        i.valor = parseFloat(i.valor) || 0;
+    });
+    out.vavrGastos.forEach(v => {
+        if (typeof v.data !== 'string' || v.data.length < 7) v.data = fallbackDate;
+        v.valor = parseFloat(v.valor) || 0;
+    });
     return out;
 }
 
@@ -118,6 +131,10 @@ class StateManager {
         }
     }
 
+    normalizeData(parsed) {
+        return normalizeData(parsed);
+    }
+
     notice(msg, type = 'error') {
         console[type === 'error' ? 'error' : 'warn'](msg);
         if (typeof this.onNotice === 'function') this.onNotice(msg, type);
@@ -129,27 +146,43 @@ class StateManager {
     }
 
     async loadFromCloud() {
-        if (!this.userId || !db) { this.cloudReady = true; return; }
+        // 1. Carrega imediatamente o backup local (se pertencer a este usuário ou não tiver dono)
+        let hasLocal = false;
+        try {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            const owner = localStorage.getItem(OWNER_KEY);
+            if (saved && (!owner || !this.userId || owner === this.userId)) {
+                this.data = normalizeData(JSON.parse(saved));
+                hasLocal = true;
+            }
+        } catch (err) {
+            console.warn('Erro ao ler cache local:', err);
+        }
+
+        if (!this.userId || !db) {
+            this.cloudReady = false;
+            this.notifyListeners();
+            return;
+        }
+
         let migrated = false;
         try {
             const docSnap = await getDoc(doc(db, 'users', this.userId));
             if (docSnap.exists()) {
                 this.data = normalizeData(docSnap.data());
-            } else {
-                // Primeiro acesso: migra o backup local SOMENTE se pertencer a este usuário (ou for legado sem dono)
-                const saved = localStorage.getItem(STORAGE_KEY);
-                const owner = localStorage.getItem(OWNER_KEY);
-                if (saved && (!owner || owner === this.userId)) {
-                    this.data = normalizeData(JSON.parse(saved));
-                    migrated = true;
-                }
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+                    localStorage.setItem(OWNER_KEY, this.userId);
+                } catch (err) { /* ignore quota error */ }
+            } else if (hasLocal) {
+                migrated = true;
             }
             this.cloudReady = true;
         } catch (e) {
             this.cloudReady = false;
-            this.notice('Não foi possível carregar seus dados da nuvem. Para evitar perda de dados, as alterações estão BLOQUEADAS. Recarregue a página ou verifique a conexão.', 'error');
+            console.warn('Modo local ativo (nuvem indisponível):', e.code || e.message);
         }
-        if (migrated) this.save();
+        if (migrated && this.cloudReady) this.save();
         this.notifyListeners();
     }
 
@@ -164,20 +197,15 @@ class StateManager {
 
     save() {
         if (this._batching) return;
-        if (this.userId && !this.cloudReady) {
-            this.notice('Alteração NÃO salva: os dados da nuvem não foram carregados. Recarregue a página.', 'error');
-            this.notifyListeners();
-            return;
-        }
         try {
-            // Backup local (imediato)
+            // Backup local (imediato — nunca bloqueia o uso do sistema)
             localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
             if (this.userId) localStorage.setItem(OWNER_KEY, this.userId);
         } catch (e) {
             console.error('Erro ao salvar backup local:', e);
         }
-        // Nuvem (agrupa várias alterações seguidas em uma única gravação)
-        if (this.userId && db) {
+        // Nuvem (sincroniza apenas se a conexão/permissão da nuvem estiver ativa)
+        if (this.userId && db && this.cloudReady) {
             this._cloudDirty = true;
             clearTimeout(this._cloudTimer);
             this._cloudTimer = setTimeout(() => this.flushCloud(), CLOUD_SAVE_DELAY_MS);
@@ -197,12 +225,17 @@ class StateManager {
                 this.notice(`Atenção: seus dados têm ${(size / 1024).toFixed(0)} KB e estão perto do limite de 1 MB do Firestore. Exporte um backup e arquive registros antigos.`, 'warn');
             }
         } catch (e) {
-            this.notice('Erro ao preparar dados para salvar: ' + e.message, 'error');
+            console.error('Erro ao preparar dados para nuvem:', e);
             return;
         }
         setDoc(doc(db, 'users', this.userId), payload).catch(e => {
+            if (e && e.code === 'permission-denied') {
+                this.cloudReady = false;
+                console.warn('Firestore sem permissão de escrita. Mantendo salvamento local.');
+                return;
+            }
             this._cloudDirty = true;
-            this.notice('Falha ao sincronizar com a nuvem (' + (e.code || e.message) + '). Seus dados continuam salvos neste navegador; tentaremos de novo na próxima alteração.', 'error');
+            console.warn('Falha ao sincronizar com a nuvem:', e.code || e.message);
         });
     }
 
