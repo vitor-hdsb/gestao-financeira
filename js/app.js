@@ -4,16 +4,122 @@
  * e o novo Módulo Executivo de Previsibilidade Futura & Simulação Orçamentária.
  */
 
+import {
+    createIcons,
+    Compass,
+    LayoutDashboard,
+    ShoppingCart,
+    TrendingUp,
+    CalendarClock,
+    Calendar,
+    FileUp,
+    Zap,
+    Settings,
+    Download,
+    Upload,
+    FileDown,
+    LogOut,
+    Trash,
+    Trash2,
+    ShoppingBag,
+    Wallet,
+    PieChart,
+    Users,
+    Plus,
+    Utensils,
+    Search,
+    ArrowRightCircle,
+    X,
+    UserPlus,
+    Percent,
+    Edit2,
+    CreditCard,
+    Landmark,
+    CheckCircle,
+    Clock,
+    Repeat,
+    Sliders,
+    AlertTriangle,
+    Info,
+    Check
+} from 'lucide';
 import { state } from './state.js';
-import { calcEngine } from './calculations.js';
+import { calcEngine, valorMeu } from './calculations.js';
 import { tableRenderer } from './components/tables.js';
 import { chartRenderer } from './components/charts.js';
 import { importCsv } from './importCsv.js';
-import { auth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from './firebase.js';
+import { auth, db, doc, setDoc, signInWithEmailAndPassword, onAuthStateChanged, signOut } from './firebase.js';
+import { escapeHtml, localISODate, toNumber, stripUndefined } from './utils.js';
+
+const APP_ICONS = {
+    Compass,
+    LayoutDashboard,
+    ShoppingCart,
+    TrendingUp,
+    CalendarClock,
+    Calendar,
+    FileUp,
+    Zap,
+    Settings,
+    Download,
+    Upload,
+    FileDown,
+    LogOut,
+    Trash,
+    Trash2,
+    ShoppingBag,
+    Wallet,
+    PieChart,
+    Users,
+    Plus,
+    Utensils,
+    Search,
+    ArrowRightCircle,
+    X,
+    UserPlus,
+    Percent,
+    Edit2,
+    CreditCard,
+    Landmark,
+    CheckCircle,
+    Clock,
+    Repeat,
+    Sliders,
+    AlertTriangle,
+    Info,
+    Check
+};
+
+// Disponibiliza o lucide empacotado globalmente para todos os componentes renderizarem ícones sem depender de CDN
+if (typeof window !== 'undefined') {
+    window.lucide = { createIcons: () => createIcons({ icons: APP_ICONS }) };
+}
 
 class NexusApp {
     constructor() {
+        this._initialized = false;
+        this.setupNoticeBanner();
         this.setupAuth();
+        if (window.lucide) window.lucide.createIcons();
+    }
+
+    setupNoticeBanner() {
+        state.onNotice = (msg, type = 'error') => {
+            let banner = document.getElementById('cloud-notice-banner');
+            if (!banner) {
+                banner = document.createElement('div');
+                banner.id = 'cloud-notice-banner';
+                banner.style.cssText = 'position:fixed; bottom:20px; right:20px; max-width:420px; padding:12px 16px; border-radius:10px; z-index:10000; font-size:13px; box-shadow:0 8px 24px rgba(0,0,0,0.45); display:flex; align-items:center; gap:10px;';
+                document.body.appendChild(banner);
+            }
+            const isErr = type === 'error';
+            banner.style.background = isErr ? '#dc2626' : '#d97706';
+            banner.style.color = '#ffffff';
+            banner.textContent = msg;
+            banner.style.display = 'flex';
+            clearTimeout(this._noticeTimer);
+            this._noticeTimer = setTimeout(() => { banner.style.display = 'none'; }, 9000);
+        };
     }
 
     setupAuth() {
@@ -25,25 +131,25 @@ class NexusApp {
 
         if (!auth) {
             // Se o Firebase não estiver configurado nas chaves, inicializa local pra não quebrar
-            overlay.style.display = 'none';
+            if (overlay) overlay.style.display = 'none';
             this.init();
             return;
         }
 
         onAuthStateChanged(auth, async (user) => {
             if (user) {
-                overlay.style.display = 'none';
+                if (overlay) overlay.style.display = 'none';
                 await state.init(user.uid); // Baixa os dados do usuário da nuvem
-                this.init(); // Inicializa o app normal
+                this.init(); // Inicializa o app normal (protegido contra chamada repetida)
             } else {
-                overlay.style.display = 'flex';
+                if (overlay) overlay.style.display = 'flex';
             }
         });
 
-        btnLogin.addEventListener('click', () => {
+        btnLogin?.addEventListener('click', () => {
             const email = emailInput.value;
             const pass = passInput.value;
-            if(!email || !pass) return;
+            if (!email || !pass) return;
             
             btnLogin.innerText = "Carregando...";
             signInWithEmailAndPassword(auth, email, pass)
@@ -58,23 +164,23 @@ class NexusApp {
         document.getElementById('auth-recover-btn')?.addEventListener('click', () => {
             const email = emailInput.value;
             const pass = passInput.value;
-            if(!email || !pass) {
+            if (!email || !pass) {
                 alert("Digite seu email e senha primeiro para forçar a migração.");
                 return;
             }
             const localData = localStorage.getItem('NEXUS_FINANCE_DATA_V1');
-            if(!localData || localData.length < 50) {
+            if (!localData || localData.length < 50) {
                 alert("Não encontrei dados salvos no navegador deste computador. Tem certeza que usava por aqui?");
                 return;
             }
-            if(confirm("Isso vai SUBSTITUIR os dados da nuvem pelos dados salvos no SEU computador agora. Tem certeza?")) {
+            if (confirm("Isso vai SUBSTITUIR os dados da nuvem pelos dados salvos no SEU computador agora. Tem certeza?")) {
                 document.getElementById('auth-recover-btn').innerText = "Migrando...";
                 signInWithEmailAndPassword(auth, email, pass).then((cred) => {
-                    import('./firebase.js').then(({ doc, setDoc, db }) => {
-                        setDoc(doc(db, 'users', cred.user.uid), JSON.parse(localData)).then(() => {
-                            alert("Migração concluída! O Vercel agora tem seus dados.");
-                            window.location.reload();
-                        });
+                    const normalized = stripUndefined(state.normalizeData(JSON.parse(localData)));
+                    setDoc(doc(db, 'users', cred.user.uid), normalized).then(() => {
+                        localStorage.setItem('NEXUS_FINANCE_OWNER', cred.user.uid);
+                        alert("Migração concluída! O Vercel agora tem seus dados.");
+                        window.location.reload();
                     });
                 }).catch(err => alert("Erro ao fazer login: " + err.message));
             }
@@ -82,11 +188,20 @@ class NexusApp {
 
         document.getElementById('btn-logout')?.addEventListener('click', (e) => {
             e.preventDefault();
+            state.clearLocalBackup(); // Impede vazamento de dados para outro usuário no mesmo navegador
             signOut(auth).then(() => { window.location.reload(); });
         });
     }
 
     init() {
+        if (this._initialized) {
+            this.populateMonthSelector();
+            this.populateModalSelects();
+            this.updateDashboard(state.data);
+            return;
+        }
+        this._initialized = true;
+
         this.setupEventListeners();
         this.populateMonthSelector();
         this.populateModalSelects();
@@ -95,6 +210,7 @@ class NexusApp {
         this.updateDashboard(state.data);
 
         state.subscribe((data) => {
+            this.populateMonthSelector();
             this.updateDashboard(data);
             this.populateModalSelects();
         });
@@ -176,24 +292,24 @@ class NexusApp {
                     return;
                 }
                 
-                let logs = "Iniciando leitura de: " + file.name + "\\n";
+                let logs = "Iniciando leitura de: " + file.name + "\n";
                 previewDiv.textContent = logs;
                 
                 try {
-                    logs += "Chamando importCsv()\\n";
+                    logs += "Chamando importCsv()\n";
                     previewDiv.textContent = logs;
                     
                     const transactions = await importCsv(file, {});
                     
-                    logs += "importCsv() retornou " + transactions.length + " transações.\\n";
+                    logs += "importCsv() retornou " + transactions.length + " transações.\n";
                     previewDiv.textContent = logs;
                     
-                    const previewRows = transactions.slice(0,5).map(t => `${t.date} | ${t.description} | R$ ${t.rawAmount}`).join('\\n');
-                    previewDiv.textContent = logs + "\\n--- PRÉVIA ---\\n" + (previewRows || 'Nenhuma transação extraída.');
+                    const previewRows = transactions.slice(0, 5).map(t => `${t.date} | ${t.description} | R$ ${t.rawAmount}`).join('\n');
+                    previewDiv.textContent = logs + "\n--- PRÉVIA ---\n" + (previewRows || 'Nenhuma transação extraída.');
                     window.__parsedCsvTransactions = transactions;
                 } catch (error) {
                     console.error("Erro na importação:", error);
-                    previewDiv.textContent = logs + "\\nERRO FATAL: " + (error.message || error);
+                    previewDiv.textContent = logs + "\nERRO FATAL: " + (error.message || error);
                 }
             });
         }
@@ -206,6 +322,7 @@ class NexusApp {
             const period = periodInput?.value;
             const accountId = contaSelect?.value;
             const transactions = window.__parsedCsvTransactions || [];
+            const normDesc = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
             
             const enriched = transactions.map((t, idx) => {
                 let type = 'debito'; // despesa
@@ -220,9 +337,20 @@ class NexusApp {
                 
                 const absAmount = Math.abs(t.rawAmount);
                 const isReceita = type === 'credito';
+                const tDescNorm = normDesc(t.description);
                 const exists = isReceita ? 
-                    state.data.receitas.find(r => r.data === t.date && Math.abs(r.valor - absAmount) < 0.01) :
-                    state.data.despesas.find(d => d.data === t.date && Math.abs(d.valorTotal - absAmount) < 0.01);
+                    state.data.receitas.find(r =>
+                        r.data === t.date &&
+                        Math.abs(r.valor - absAmount) < 0.01 &&
+                        (!accountId || r.contaId === accountId) &&
+                        normDesc(r.desc) === tDescNorm
+                    ) :
+                    state.data.despesas.find(d =>
+                        d.data === t.date &&
+                        (Math.abs(d.valorTotal - absAmount) < 0.01 || Math.abs((d.valorParcela || d.valorTotal) - absAmount) < 0.01) &&
+                        (!accountId || d.cartaoId === accountId) &&
+                        normDesc(d.desc) === tDescNorm
+                    );
 
                 return {
                     ...t,
@@ -233,6 +361,7 @@ class NexusApp {
                     accountId,
                     natureza: type === 'debito' ? 'Variável' : null,
                     dono: 'meu',
+                    rateio: { 'meu': 100 },
                     conflictId: exists ? exists.id : null,
                     conflictDesc: exists ? exists.desc : null,
                     action: exists ? 'ignore' : 'new'
@@ -257,8 +386,8 @@ class NexusApp {
                 // Salvar inputs atuais ANTES de acionar a recarga do estado
                 const tempRateio = {};
                 const pessoas = ['meu', ...state.getPessoas(state.data.config.mesAtual)];
-                pessoas.forEach(p => {
-                    const el = document.getElementById(`rateio-input-${p}`);
+                pessoas.forEach((p, i) => {
+                    const el = document.getElementById(`rateio-input-${i}`);
                     if (el) tempRateio[p] = parseFloat(el.value) || 0;
                 });
                 
@@ -292,12 +421,8 @@ class NexusApp {
 
         document.getElementById('btn-confirm-review')?.addEventListener('click', () => {
             const enriched = window.__tempEnrichedCsv || [];
-            
-            state.addTransactionsFromImport(enriched);
+            state.addTransactionsFromImport(enriched); // batch() dispara save() único e atualiza tudo via listener
             this.closeModal('modal-import-review');
-            this.updateDespesasTableOnly();
-            this.updateReceitasTableOnly();
-            if (window.chartRenderer) window.chartRenderer.updateAllCharts(state.data);
         });
 
         // Filtros da Aba de Despesas
@@ -315,11 +440,14 @@ class NexusApp {
         const simAporte = document.getElementById('sim-aporte');
 
         const handleSimChange = () => {
-            let taxa = parseFloat(simTaxa.value) || 0;
-            if (simTaxaTipo.value === 'aa') taxa = (Math.pow(1 + (taxa / 100), 1 / 12) - 1) * 100;
-            state.updateConfig('simTaxa', taxa);
-            state.updateConfig('simTaxaTipo', simTaxaTipo.value);
-            state.updateConfig('simAporte', parseFloat(simAporte.value) || 0);
+            let taxa = toNumber(simTaxa?.value, 0);
+            const tipo = simTaxaTipo?.value || 'am';
+            if (tipo === 'aa') taxa = (Math.pow(1 + (taxa / 100), 1 / 12) - 1) * 100;
+            state.updateConfigBatch({
+                simTaxa: taxa,
+                simTaxaTipo: tipo,
+                simAporte: toNumber(simAporte?.value, 0)
+            });
         };
 
         simTaxa?.addEventListener('input', handleSimChange);
@@ -371,6 +499,11 @@ class NexusApp {
         });
     }
 
+    setCsvItemAction(idx, action) {
+        const item = (window.__tempEnrichedCsv || []).find(x => x.idx === idx);
+        if (item) item.action = action;
+    }
+
     renderImportReviewTable() {
         const tbody = document.getElementById('tbody-import-review');
         if (!tbody) return;
@@ -385,14 +518,17 @@ class NexusApp {
                 const name = d === 'meu' ? 'Meu' : d;
                 parts.push(`${item.rateio[d]}% ${name}`);
             }
-            const rateioStr = parts.join(' | ');
+            const rateioStr = escapeHtml(parts.join(' | '));
+            const parcBadge = (item.installment && item.installment > 1)
+                ? ` <span class="badge badge-warning" style="font-size:10px;">${item.currentInstallment || 1}/${item.installment}x</span>`
+                : '';
 
             let actionHtml = `<span class="badge badge-success" style="font-size:11px;"><i data-lucide="check"></i> Nova</span>`;
             if (item.conflictId) {
                 actionHtml = `
                     <div style="display:flex; flex-direction:column; gap:4px;">
-                        <span class="amber-text" style="font-size:11px; font-weight:600;"><i data-lucide="alert-triangle"></i> Duplicada: ${item.conflictDesc}</span>
-                        <select class="form-select-sm" onchange="window.__tempEnrichedCsv[${item.idx}].action = this.value" style="width:100%; font-size:11px; padding:2px;">
+                        <span class="amber-text" style="font-size:11px; font-weight:600;"><i data-lucide="alert-triangle"></i> Duplicada: ${escapeHtml(item.conflictDesc)}</span>
+                        <select class="form-select-sm" onchange="app.setCsvItemAction(${item.idx}, this.value)" style="width:100%; font-size:11px; padding:2px;">
                             <option value="ignore" ${item.action === 'ignore' ? 'selected' : ''}>Ignorar CSV (Manter Manual)</option>
                             <option value="replace" ${item.action === 'replace' ? 'selected' : ''}>Substituir pelo CSV</option>
                             <option value="new" ${item.action === 'new' ? 'selected' : ''}>Manter Ambas (Nova)</option>
@@ -403,8 +539,8 @@ class NexusApp {
 
             return `
                 <tr>
-                    <td>${item.date}</td>
-                    <td>${item.description}</td>
+                    <td>${escapeHtml(item.date)}</td>
+                    <td>${escapeHtml(item.description)}${parcBadge}</td>
                     <td class="${item.type === 'credito' ? 'text-success' : 'rose-text'}">
                         ${item.type === 'credito' ? '+' : '-'} R$ ${item.amount.toFixed(2).replace('.', ',')}
                     </td>
@@ -465,9 +601,9 @@ class NexusApp {
         const selCompra = document.getElementById('modal-compra-cartao');
         const selFilter = document.getElementById('filter-cartao');
         let optsCompra = '<optgroup label="Contas Correntes & Carteiras">';
-        state.data.contas.forEach(c => optsCompra += `<option value="${c.id}">🏛️ ${c.banco} - ${c.nome}</option>`);
+        state.data.contas.forEach(c => optsCompra += `<option value="${escapeHtml(c.id)}">🏛️ ${escapeHtml(c.banco)} - ${escapeHtml(c.nome)}</option>`);
         optsCompra += '</optgroup><optgroup label="Cartões de Crédito">';
-        state.data.cartoes.forEach(c => optsCompra += `<option value="${c.id}">💳 ${c.nome}</option>`);
+        state.data.cartoes.forEach(c => optsCompra += `<option value="${escapeHtml(c.id)}">💳 ${escapeHtml(c.nome)}</option>`);
         optsCompra += '</optgroup>';
 
         if (selCompra) selCompra.innerHTML = optsCompra;
@@ -483,7 +619,7 @@ class NexusApp {
 
         const selRecModal = document.getElementById('modal-rec-conta');
         const selRecFilter = document.getElementById('filter-receita-conta');
-        const optsContasOnly = state.data.contas.map(c => `<option value="${c.id}">🏛️ ${c.banco} - ${c.nome}</option>`).join('');
+        const optsContasOnly = state.data.contas.map(c => `<option value="${escapeHtml(c.id)}">🏛️ ${escapeHtml(c.banco)} - ${escapeHtml(c.nome)}</option>`).join('');
 
         if (selRecModal) selRecModal.innerHTML = optsContasOnly;
         if (selRecFilter) {
@@ -491,8 +627,6 @@ class NexusApp {
             selRecFilter.innerHTML = `<option value="ALL">Todas as Contas / Destinos</option>` + optsContasOnly;
             if (curValRec) selRecFilter.value = curValRec;
         }
-
-
     }
 
 
@@ -509,7 +643,8 @@ class NexusApp {
             rateioObj = window.__tempRateioInputs || { 'meu': 100 };
             this.rateioTargetIdx = window.__tempRateioTargetIdx;
         } else {
-            rateioObj = window.__tempEnrichedCsv[idxOrId].rateio || { 'meu': 100 };
+            const csvItem = (window.__tempEnrichedCsv || []).find(x => x.idx === idxOrId);
+            rateioObj = csvItem?.rateio || { 'meu': 100 };
         }
 
         const container = document.getElementById('rateio-container');
@@ -517,14 +652,14 @@ class NexusApp {
         
         // Assegura que todas as pessoas do mês estão no formulário, mesmo com 0%
         let html = '';
-        pessoas.forEach(p => {
+        pessoas.forEach((p, i) => {
             const pct = rateioObj[p] || 0;
             const nameLabel = p === 'meu' ? 'Meu (Padrão)' : p;
             html += `
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size: 1.1rem; font-weight: 500;">${nameLabel}</span>
+                    <span style="font-size: 1.1rem; font-weight: 500;">${escapeHtml(nameLabel)}</span>
                     <div style="display:flex; align-items:center; gap:5px;">
-                        <input type="number" id="rateio-input-${p}" class="form-input" style="width:90px; text-align:right;" min="0" max="100" value="${pct}">
+                        <input type="number" id="rateio-input-${i}" class="form-input" style="width:90px; text-align:right;" min="0" max="100" value="${pct}">
                         <span>%</span>
                     </div>
                 </div>
@@ -540,8 +675,8 @@ class NexusApp {
         const newRateio = {};
         let total = 0;
 
-        pessoas.forEach(p => {
-            const el = document.getElementById(`rateio-input-${p}`);
+        pessoas.forEach((p, i) => {
+            const el = document.getElementById(`rateio-input-${i}`);
             if (el) {
                 const val = parseFloat(el.value) || 0;
                 if (val > 0) {
@@ -561,11 +696,9 @@ class NexusApp {
             this.updateRateioBadge('modal-compra-rateio-badge', newRateio);
         } else if (typeof this.rateioTargetIdx === 'string' && this.rateioTargetIdx.startsWith('desp_')) {
             state.updateCompra(this.rateioTargetIdx, { rateio: newRateio });
-            this.updateDespesasTableOnly();
-            chartRenderer.updateAllCharts(state.data);
-            this.updatePrevisibilidade();
         } else {
-            window.__tempEnrichedCsv[this.rateioTargetIdx].rateio = newRateio;
+            const csvItem = (window.__tempEnrichedCsv || []).find(x => x.idx === this.rateioTargetIdx);
+            if (csvItem) csvItem.rateio = newRateio;
             this.updateRateioBadge(`csv-rateio-badge-${this.rateioTargetIdx}`, newRateio);
         }
         
@@ -593,7 +726,7 @@ class NexusApp {
 
         const despRes = calcEngine.filtrarDespesas(data.despesas, mesAtual, 'ALL', 'ALL', 'ALL');
         const recRes = calcEngine.filtrarReceitas(data.receitas, mesAtual, 'ALL');
-        const contasRes = calcEngine.calcContasSaldos(data.contas, data.receitas, data.despesas, mesAtual);
+        const contasRes = calcEngine.calcContasSaldos(data.contas, data.receitas, data.despesas, mesAtual, data.cartoes);
         const invRes = calcEngine.calcInvestimentos(data.investimentos, data.config);
         const vavrRes = calcEngine.calcVaVr(data.beneficios, data.vavrGastos, mesAtual);
         const fixoVarRes = calcEngine.calcFixoVsVariavel(data.despesas, mesAtual);
@@ -633,7 +766,7 @@ class NexusApp {
             
             detalhesGastosHtml += `
                 <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                    <span class="text-secondary" style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 5px;">${nomeCartao} ${tipoCartao ? `(${tipoCartao})` : ''}</span>
+                    <span class="text-secondary" style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 5px;">${escapeHtml(nomeCartao)} ${tipoCartao ? `(${tipoCartao})` : ''}</span>
                     <strong class="rose-text">${tableRenderer.formatCurrency(val)}</strong>
                 </div>
             `;
@@ -641,11 +774,9 @@ class NexusApp {
         const elGastosDet = document.getElementById('kpi-gastos-detalhes');
         if (elGastosDet) elGastosDet.innerHTML = detalhesGastosHtml;
 
-        const totalSaldosIniciais = data.contas.reduce((sum, c) => sum + (c.saldoInicial || 0), 0);
-        const kpiSaldoDisponivel = recRes.totalReceitas - despRes.totalGeral + totalSaldosIniciais;
-
-        document.getElementById('kpi-contas-saldo').textContent = tableRenderer.formatCurrency(kpiSaldoDisponivel);
-        document.getElementById('total-contas-saldo-top').textContent = `Saldo líquido em carteira: ${tableRenderer.formatCurrency(contasRes.saldoTotalAcumulado)}`;
+        // Mesma base de cálculo nos dois números: KPI = dinheiro nas contas; texto = líquido após faturas de cartão.
+        document.getElementById('kpi-contas-saldo').textContent = tableRenderer.formatCurrency(contasRes.somaSaldosContas);
+        document.getElementById('total-contas-saldo-top').textContent = `Líquido após faturas de cartão: ${tableRenderer.formatCurrency(contasRes.saldoTotalAcumulado)}`;
 
         let aReceber = 0;
         const detalhesRateio = {};
@@ -671,14 +802,14 @@ class NexusApp {
             
             const itensHtml = detalhesRateio[dono].map(item => 
                 `<div style="display: flex; justify-content: space-between; font-size: 11px; margin-top: 6px; border-bottom: 1px dashed rgba(255,255,255,0.1); padding-bottom: 4px;">
-                    <span class="text-secondary" style="flex: 1; max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 10px;" title="${item.desc}">${item.desc}</span>
+                    <span class="text-secondary" style="flex: 1; max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 10px;" title="${escapeHtml(item.desc)}">${escapeHtml(item.desc)}</span>
                     <span class="text-primary font-medium">${tableRenderer.formatCurrency(item.val)}</span>
                 </div>`
             ).join('');
             
             rateiosHtml += `<div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); padding: 10px 14px; border-radius: 8px; min-width: 220px;">
                 <div style="display: flex; justify-content: space-between; margin-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 6px;">
-                    <span class="text-secondary font-bold uppercase text-xs" style="letter-spacing: 0.5px;">${dono}</span> 
+                    <span class="text-secondary font-bold uppercase text-xs" style="letter-spacing: 0.5px;">${escapeHtml(dono)}</span> 
                     <strong class="text-primary" style="font-size: 14px;">${tableRenderer.formatCurrency(totalDono)}</strong>
                 </div>
                 ${itensHtml}
@@ -727,6 +858,28 @@ class NexusApp {
         
         const elSimProj = document.getElementById('sim-projecao-12m');
         if (elSimProj) elSimProj.textContent = tableRenderer.formatCurrency(invRes.projecao12m);
+
+        // Sincroniza inputs do simulador e de benefícios com o estado (sem atrapalhar digitação ativa)
+        const elSimTaxa = document.getElementById('sim-taxa');
+        const elSimTipo = document.getElementById('sim-taxa-tipo');
+        const elSimAporte = document.getElementById('sim-aporte');
+        if (elSimTipo && document.activeElement !== elSimTipo) {
+            elSimTipo.value = data.config.simTaxaTipo || 'am';
+        }
+        if (elSimTaxa && document.activeElement !== elSimTaxa) {
+            const taxaMes = toNumber(data.config.simTaxa, 0.85);
+            const exibida = (data.config.simTaxaTipo === 'aa')
+                ? ((Math.pow(1 + taxaMes / 100, 12) - 1) * 100)
+                : taxaMes;
+            elSimTaxa.value = Number(exibida.toFixed(4));
+        }
+        if (elSimAporte && document.activeElement !== elSimAporte) {
+            elSimAporte.value = toNumber(data.config.simAporte, 1500);
+        }
+        const elDiasUteis = document.getElementById('config-dias-uteis');
+        const elDiasPassados = document.getElementById('config-dias-passados');
+        if (elDiasUteis && document.activeElement !== elDiasUteis) elDiasUteis.value = data.beneficios.diasUteis ?? 22;
+        if (elDiasPassados && document.activeElement !== elDiasPassados) elDiasPassados.value = data.beneficios.diasPassados ?? 10;
 
         document.getElementById('va-carga').textContent = tableRenderer.formatCurrency(data.beneficios.vaCarga);
         document.getElementById('va-gasto').textContent = tableRenderer.formatCurrency(vavrRes.gastoVA);
@@ -790,7 +943,7 @@ class NexusApp {
             // Adiciona quebra por dono
             const donosStr = Object.keys(prev.donosResumo || {})
                 .filter(d => prev.donosResumo[d] > 0)
-                .map(d => `${d === 'meu' ? 'Meu' : d}: ${tableRenderer.formatCurrency(prev.donosResumo[d])}`)
+                .map(d => `${escapeHtml(d === 'meu' ? 'Meu' : d)}: ${tableRenderer.formatCurrency(prev.donosResumo[d])}`)
                 .join(' | ');
             
             if (donosStr) {
@@ -846,65 +999,47 @@ class NexusApp {
 
     updateCompraValorMensal(id, mes, value) {
         value = parseFloat(value);
-        if (isNaN(value) || value <= 0) return;
-        state.updateCompraValorMensal(id, mes, value);
-        this.updateDespesasTableOnly();
-        chartRenderer.updateAllCharts(state.data);
-        this.updatePrevisibilidade();
+        if (isNaN(value) || value <= 0) { this.updateDespesasTableOnly(); return; }
+        state.updateCompraValorMensal(id, mes, value); // save() notifica e redesenha tudo
     }
 
     updateExpenseField(id, field, value) {
         if (field === 'valorTotal') {
             value = parseFloat(value);
-            if (isNaN(value) || value <= 0) return; // Ignore invalid
+            if (isNaN(value) || value <= 0) { this.updateDespesasTableOnly(); return; } // reverte o campo
+        }
+        if (field === 'desc') {
+            value = String(value).trim();
+            if (!value) { this.updateDespesasTableOnly(); return; }
         }
         state.updateCompra(id, { [field]: value });
-        this.updateDespesasTableOnly();
-        chartRenderer.updateAllCharts(state.data);
-        this.updatePrevisibilidade();
     }
 
     toggleNatureza(id) {
         const desp = state.data.despesas.find(d => d.id === id);
         if (!desp) return;
-        const newNatureza = (desp.natureza === 'Fixo') ? 'Variável' : 'Fixo';
-        state.updateCompra(id, { natureza: newNatureza });
-        this.updateDespesasTableOnly();
-        chartRenderer.updateAllCharts(state.data);
-        this.updatePrevisibilidade();
+        const ehFixo = desp.natureza === 'Fixo' || desp.natureza === 'fixo_absoluto' || desp.natureza === 'fixo_variavel';
+        state.updateCompra(id, { natureza: ehFixo ? 'variavel' : 'fixo_absoluto' });
     }
 
 
     promptChangeCarga(tipo) {
-        const currentCarga = tipo === 'VA' ? state.data.beneficios.vaCarga : state.data.beneficios.vrCarga;
-        const newCargaStr = prompt(`Informe o novo valor de Carga mensal para o ${tipo}:`, currentCarga);
-        if (newCargaStr !== null) {
-            const newCarga = parseFloat(newCargaStr.replace(',', '.'));
-            if (!isNaN(newCarga) && newCarga >= 0) {
-                if (tipo === 'VA') state.data.beneficios.vaCarga = newCarga;
-                if (tipo === 'VR') state.data.beneficios.vrCarga = newCarga;
-                state.save();
-                this.updateDashboard();
-            }
-        }
+        this.editBenefitConfig(tipo);
     }
 
     promptChangeTipo(id, currentTipo) {
         if (currentTipo === 'A vista') {
             const num = prompt("Mudar para Parcelado. Em quantas parcelas?", "2");
+            if (num === null) return;
             const parcelas = parseInt(num);
-            if (parcelas > 1) {
+            if (parcelas > 1 && parcelas <= 72) {
                 state.updateCompra(id, { tipo: 'Parcelado', parcelas: parcelas });
-                this.updateDespesasTableOnly();
-                chartRenderer.updateAllCharts(state.data);
-                this.updatePrevisibilidade();
+            } else {
+                alert('Informe um número de parcelas entre 2 e 72.');
             }
         } else {
             if (confirm("Mudar de Parcelado para A vista? (Isso concentrará o valor total neste único mês)")) {
                 state.updateCompra(id, { tipo: 'A vista', parcelas: 1 });
-                this.updateDespesasTableOnly();
-                chartRenderer.updateAllCharts(state.data);
-                this.updatePrevisibilidade();
             }
         }
     }
@@ -918,9 +1053,9 @@ class NexusApp {
         let res = calcEngine.filtrarDespesas(state.data.despesas, state.data.config.mesAtual, cartaoId, categoria, natureza);
         
         if (search) {
-            res.itens = res.itens.filter(i => i.desc.toLowerCase().includes(search));
-            res.totalGeral = res.itens.reduce((sum, i) => sum + i.incidencia.valor, 0);
-            res.totalParcelado = res.itens.reduce((sum, i) => sum + (i.tipo === 'Parcelado' && i.parcelas > 1 ? i.incidencia.valor : 0), 0);
+            res.itens = res.itens.filter(i => (i.desc || '').toLowerCase().includes(search));
+            res.totalGeral = res.itens.reduce((sum, i) => sum + valorMeu(i, i.incidencia.valor), 0);
+            res.totalParcelado = res.itens.reduce((sum, i) => sum + (i.tipo === 'Parcelado' && i.parcelas > 1 ? valorMeu(i, i.incidencia.valor) : 0), 0);
         }
 
         tableRenderer.renderDespesasTable(res, state.data.cartoes, state.data.contas, 'tbody-despesas', 'tfoot-total-compras', 'tfoot-total-parcelas', 'count-despesas', state.data.config.mesAtual);
@@ -936,7 +1071,7 @@ class NexusApp {
         const modal = document.getElementById(modalId);
         if (modal) {
             modal.style.display = 'flex';
-            const curDate = new Date().toISOString().slice(0, 10);
+            const curDate = localISODate();
             const inputData = modal.querySelector('input[type="date"]');
             if (inputData && !inputData.value) inputData.value = curDate;
         }
@@ -999,13 +1134,17 @@ class NexusApp {
     saveCartaoFromModal() {
         const idInput = document.getElementById('modal-cartao-id').value;
         const nome = document.getElementById('modal-cartao-nome').value.trim();
-        const limite = parseFloat(document.getElementById('modal-cartao-limite').value) || 0;
-        const fechamento = parseInt(document.getElementById('modal-cartao-fechamento').value) || 5;
-        const vencimento = parseInt(document.getElementById('modal-cartao-vencimento').value) || 10;
+        const limite = toNumber(document.getElementById('modal-cartao-limite').value, 0);
+        const fechamento = toNumber(document.getElementById('modal-cartao-fechamento').value, 5);
+        const vencimento = toNumber(document.getElementById('modal-cartao-vencimento').value, 10);
         const cor = document.getElementById('modal-cartao-cor').value;
 
         if (!nome) {
             alert('Preencha Nome do Cartão.');
+            return;
+        }
+        if (![fechamento, vencimento].every(d => Number.isInteger(d) && d >= 1 && d <= 31)) {
+            alert('Fechamento e vencimento devem ser dias entre 1 e 31.');
             return;
         }
 
@@ -1072,7 +1211,7 @@ class NexusApp {
         const tipo = document.getElementById('modal-inv-tipo').value;
         const data = document.getElementById('modal-inv-data').value;
         const valor = parseFloat(document.getElementById('modal-inv-valor').value) || 0;
-        const taxa = parseFloat(document.getElementById('modal-inv-taxa').value) || 0.85;
+        const taxa = toNumber(document.getElementById('modal-inv-taxa').value, 0.85);
 
         if (!nome || !data || valor <= 0) {
             alert('Preencha o nome do ativo e o valor investido.');
@@ -1106,8 +1245,22 @@ class NexusApp {
         else if (type === 'vavr') tableRenderer.renderVaVrInlineAddRow('tbody-vavr', (item) => state.addVaVrGasto(item));
     }
 
-    deleteCompra(id) { if (confirm('Tem certeza que deseja remover esta despesa?')) state.deleteCompra(id); }
-    deleteCartao(id) { if (confirm('Atenção: Tem certeza que deseja remover este cartão?')) state.deleteCartao(id); }
+    deleteCompra(id) {
+        const d = state.data.despesas.find(x => x.id === id);
+        const recorrente = d && !(d.tipo === 'Parcelado' && d.parcelas > 1) && (d.natureza === 'fixo_absoluto' || d.natureza === 'fixo_variavel' || d.natureza === 'Fixo');
+        const aviso = recorrente
+            ? 'Esta é uma despesa RECORRENTE: excluir apaga também todos os meses anteriores.\n\nPara apenas parar de cobrar daqui para frente, use o botão "Encerrar". Excluir mesmo assim?'
+            : 'Tem certeza que deseja remover esta despesa?';
+        if (confirm(aviso)) state.deleteCompra(id);
+    }
+    deleteCartao(id) {
+        const v = state.contarVinculos(id);
+        if (v.despesas > 0) {
+            alert(`Este cartão não pode ser excluído: há ${v.despesas} despesa(s) vinculada(s) a ele.\n\nMova ou exclua essas despesas antes.`);
+            return;
+        }
+        if (confirm('Atenção: Tem certeza que deseja remover este cartão?')) state.deleteCartao(id);
+    }
     
     editConta(id) {
         const conta = state.data.contas.find(c => c.id === id);
@@ -1126,16 +1279,32 @@ class NexusApp {
         document.getElementById('modal-cartao-id').value = cartao.id;
         document.getElementById('modal-cartao-nome').value = cartao.nome;
         document.getElementById('modal-cartao-limite').value = cartao.limite;
-        document.getElementById('modal-cartao-fechamento').value = cartao.diaFechamento || 5;
-        document.getElementById('modal-cartao-vencimento').value = cartao.diaVencimento;
+        document.getElementById('modal-cartao-fechamento').value = cartao.diaFechamento ?? cartao.fechamento ?? 5;
+        document.getElementById('modal-cartao-vencimento').value = cartao.diaVencimento ?? cartao.vencimento ?? 10;
         document.getElementById('modal-cartao-cor').value = cartao.cor;
         this.openModal('modal-cartao');
     }
 
-    deleteConta(id) { if (confirm('Atenção: Tem certeza que deseja remover esta conta bancária ou carteira?')) state.deleteConta(id); }
+    deleteConta(id) {
+        const v = state.contarVinculos(id);
+        if (v.despesas + v.receitas > 0) {
+            alert(`Esta conta não pode ser excluída: há ${v.despesas} despesa(s) e ${v.receitas} receita(s) vinculadas a ela.\n\nMova ou exclua esses lançamentos antes.`);
+            return;
+        }
+        if (confirm('Atenção: Tem certeza que deseja remover esta conta bancária ou carteira?')) state.deleteConta(id);
+    }
     deleteReceita(id) { if (confirm('Deseja remover este registro de receita ou entrada?')) state.deleteReceita(id); }
     deleteInvestimento(id) { if (confirm('Deseja remover este ativo da carteira?')) state.deleteInvestimento(id); }
     deleteVaVr(id) { if (confirm('Deseja remover este gasto com benefício?')) state.deleteVaVrGasto(id); }
+
+    encerrarRecorrencia(id, mes) {
+        if (confirm(`Encerrar esta despesa recorrente a partir de ${calcEngine.formatMesNome(mes)}? Os meses anteriores continuam no histórico.`)) {
+            state.encerrarRecorrencia(id, mes);
+        }
+    }
+    reativarRecorrencia(id) {
+        if (confirm('Reativar esta despesa recorrente (voltará a ser cobrada todo mês)?')) state.reativarRecorrencia(id);
+    }
 
     quitarCompra(id, mesAtual) {
         if (confirm('Deseja quitar todas as parcelas restantes desta compra? As parcelas futuras deixarão de aparecer nos meses seguintes.')) {
@@ -1169,7 +1338,7 @@ class NexusApp {
 
         let html = `<option value="ALL">Todas as Categorias</option>`;
         catArray.forEach(c => {
-            html += `<option value="${c}">${c}</option>`;
+            html += `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`;
         });
 
         select.innerHTML = html;

@@ -1,11 +1,37 @@
+import Papa from 'papaparse';
+
+/**
+ * Interpreta o campo de parcela de um extrato.
+ * Aceita "3/10", "3 de 10", "Parcela 3/10", "(3/10)" ou apenas "10" (tratado como total de parcelas).
+ * Retorna { atual, total } — ou { atual: 1, total: 1 } para "Única"/vazio.
+ */
+export function parseInstallment(rawParc, rawDesc) {
+    const re = /(\d+)\s*(?:\/|de)\s*(\d+)/i;
+    const fromField = rawParc ? String(rawParc).match(re) : null;
+    let fromDesc = null;
+    if (!fromField && rawDesc) {
+        const mParen = String(rawDesc).match(/\((\d+)\s*\/\s*(\d+)\)/);
+        const mParc = String(rawDesc).match(/parcela\s+(\d+)\s*(?:\/|de)\s*(\d+)/i);
+        fromDesc = mParen || mParc;
+    }
+    const m = fromField || fromDesc;
+    if (m) {
+        const total = Math.max(1, parseInt(m[2], 10));
+        const atual = Math.min(total, Math.max(1, parseInt(m[1], 10)));
+        return { atual, total };
+    }
+    if (rawParc) {
+        const n = parseInt(String(rawParc).replace(/[^0-9]/g, ''), 10);
+        if (n > 1) return { atual: 1, total: n };
+    }
+    return { atual: 1, total: 1 };
+}
+
 export function importCsv(file, options = {}) {
-    const { type: forcedType, period, accountId } = options;
+    const { accountId } = options;
     return new Promise((resolve, reject) => {
         const processText = (csvText) => {
             try {
-                if (typeof Papa === 'undefined') {
-                    throw new Error("PapaParse não foi carregado (verifique a conexão com a internet ou o CDN).");
-                }
                 const config = {
                     header: false,
                     skipEmptyLines: 'greedy',
@@ -105,17 +131,9 @@ export function importCsv(file, options = {}) {
 
                                 if (isNaN(amount) || amount === 0) continue;
 
-                                // Installment Parsing
-                                let installment = 1;
-                                const rawParc = get(['parcela', 'n[\.]?parcela', 'installment', 'parc']);
-                                if (rawParc) {
-                                    installment = parseInt(String(rawParc).replace(/[^0-9]/g, '')) || 1;
-                                } else {
-                                    const parcMatch = String(rawDesc).match(/\((\d+)\/\d+\)/);
-                                    if (parcMatch) {
-                                        installment = parseInt(parcMatch[1]);
-                                    }
-                                }
+                                // Installment Parsing: parcela atual E total (ex.: 3/10)
+                                const rawParc = get(['parcela', 'n[\\.]?parcela', 'installment', 'parc']);
+                                const { atual, total } = parseInstallment(rawParc, rawDesc);
 
                                 transactions.push({
                                     date,
@@ -123,7 +141,8 @@ export function importCsv(file, options = {}) {
                                     rawAmount: amount, // Exportamos bruto. O app.js define o sinal definitivo baseado em tipo de conta.
                                     accountId,
                                     category: get(['categoria', 'category']) || null,
-                                    installment,
+                                    installment: total,          // total de parcelas
+                                    currentInstallment: atual,   // parcela deste lançamento no extrato
                                     natureza: null // App vai definir
                                 });
                             }

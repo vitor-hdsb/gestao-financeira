@@ -2,40 +2,125 @@
  * NEXUS FINANCE | STATE MANAGEMENT & STORAGE (state.js)
  * Gerenciamento de estado global com persistência automática e dados demonstrativos.
  * V2: Suporte a Contas Correntes, Receitas/Entradas e classificação Fixo vs Variável.
+ * V3.1: Proteção contra sobrescrita da nuvem, save com debounce, normalização de dados,
+ *       datas em fuso local e exportação segura.
  */
 
-import { db, doc, setDoc, getDoc, auth } from './firebase.js';
+import { db, doc, setDoc, getDoc } from './firebase.js';
+import { localMonth, offsetMonth, shiftDateMonths, stripUndefined } from './utils.js';
 
 const STORAGE_KEY = 'NEXUS_FINANCE_DATA_V1';
+const OWNER_KEY = 'NEXUS_FINANCE_OWNER';
+const CLOUD_SAVE_DELAY_MS = 600;
+const MAX_DOC_BYTES = 900 * 1024; // limite do Firestore é 1 MiB por documento
 
-// Estado inicial padrão (vazio)
-const defaultState = {
-    config: {
-        mesAtual: new Date().toISOString().slice(0, 7),
-        simTaxa: 0.85,
-        simTaxaTipo: 'am',
-        simAporte: 1500
-    },
-    contas: [],
-    receitas: [],
-    cartoes: [],
-    despesas: [],
-    investimentos: [],
-    beneficios: {
-        vaCarga: 800.00,
-        vrCarga: 1000.00,
-        diasUteis: 22,
-        diasPassados: 10
-    },
-    vavrGastos: [],
-    pessoasPorMes: {}
-};
+// Estado inicial padrão (vazio). É função para que o mês atual nunca fique "congelado".
+function makeDefaultState() {
+    return {
+        config: {
+            mesAtual: localMonth(),
+            simTaxa: 0.85,
+            simTaxaTipo: 'am',
+            simAporte: 1500
+        },
+        contas: [],
+        receitas: [],
+        cartoes: [],
+        despesas: [],
+        investimentos: [],
+        beneficios: {
+            vaCarga: 800.00,
+            vrCarga: 1000.00,
+            diasUteis: 22,
+            diasPassados: 10
+        },
+        vavrGastos: [],
+        pessoasPorMes: {}
+    };
+}
+
+const ARRAY_KEYS = ['contas', 'receitas', 'cartoes', 'despesas', 'investimentos', 'vavrGastos'];
+
+/**
+ * Normaliza qualquer dado vindo da nuvem / localStorage / backup JSON:
+ * merge profundo com o padrão, arrays garantidos e migração de campos legados.
+ */
+function normalizeData(parsed) {
+    const base = makeDefaultState();
+    const src = (parsed && typeof parsed === 'object') ? parsed : {};
+    const out = {
+        ...base,
+        ...src,
+        config: { ...base.config, ...(src.config || {}) },
+        beneficios: { ...base.beneficios, ...(src.beneficios || {}) },
+        pessoasPorMes: (src.pessoasPorMes && typeof src.pessoasPorMes === 'object') ? src.pessoasPorMes : {}
+    };
+    ARRAY_KEYS.forEach(k => { if (!Array.isArray(out[k])) out[k] = []; });
+
+    out.despesas.forEach(d => {
+        if (d.natureza === undefined) d.natureza = d.fixo ? 'fixo_absoluto' : 'variavel';
+        else if (d.natureza === 'Fixo') d.natureza = 'fixo_absoluto';
+        else if (d.natureza === 'Variável') d.natureza = 'variavel';
+        if (!d.valoresMensais) d.valoresMensais = {};
+        // Conserta texto UTF-8 lido como Latin-1 (só quando há sinais claros de "mojibake")
+        if (typeof d.cat === 'string' && /[ÃÂ]/.test(d.cat)) {
+            try { d.cat = decodeURIComponent(escape(d.cat)); } catch (e) { /* mantém original */ }
+        }
+        if (d.parcelas > 1 && d.tipo === 'Fixo') d.tipo = 'Parcelado';
+        d.valorTotal = parseFloat(d.valorTotal) || 0;
+        d.valorParcela = Number.isFinite(parseFloat(d.valorParcela)) ? parseFloat(d.valorParcela) : d.valorTotal;
+        d.parcelas = parseInt(d.parcelas) || 1;
+    });
+
+    out.cartoes.forEach(c => {
+        if (c.diaFechamento === undefined && c.fechamento !== undefined) c.diaFechamento = c.fechamento;
+        if (c.diaVencimento === undefined && c.vencimento !== undefined) c.diaVencimento = c.vencimento;
+    });
+
+    out.receitas.forEach(r => { r.valor = parseFloat(r.valor) || 0; });
+    out.investimentos.forEach(i => { i.valor = parseFloat(i.valor) || 0; });
+    out.vavrGastos.forEach(v => { v.valor = parseFloat(v.valor) || 0; });
+    return out;
+}
+
+function csvField(value) {
+    let s = String(value ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // evita injeção de fórmula no Excel
+    return `"${s.replace(/"/g, '""')}"`;
+}
+
+function downloadBlob(content, mime, filename) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 class StateManager {
     constructor() {
-        this.data = JSON.parse(JSON.stringify(defaultState));
+        this.data = makeDefaultState();
         this.listeners = [];
         this.userId = null;
+        this.cloudReady = true;     // false = dados da nuvem NÃO foram carregados -> nunca gravar
+        this.onNotice = null;       // callback (mensagem, tipo) para avisar o usuário
+        this._cloudTimer = null;
+        this._cloudDirty = false;
+
+        if (typeof window !== 'undefined') {
+            const flush = () => this.flushCloud();
+            window.addEventListener('pagehide', flush);
+            document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+        }
+    }
+
+    notice(msg, type = 'error') {
+        console[type === 'error' ? 'error' : 'warn'](msg);
+        if (typeof this.onNotice === 'function') this.onNotice(msg, type);
     }
 
     async init(userId) {
@@ -44,50 +129,88 @@ class StateManager {
     }
 
     async loadFromCloud() {
-        if (!this.userId || !db) return;
+        if (!this.userId || !db) { this.cloudReady = true; return; }
+        let migrated = false;
         try {
-            const docRef = doc(db, 'users', this.userId);
-            const docSnap = await getDoc(docRef);
+            const docSnap = await getDoc(doc(db, 'users', this.userId));
             if (docSnap.exists()) {
-                const parsed = docSnap.data();
-                if (parsed.despesas) {
-                    parsed.despesas.forEach(d => {
-                        if (d.natureza === undefined) d.natureza = d.fixo ? 'fixo_absoluto' : 'variavel';
-                        if (d.valoresMensais === undefined) d.valoresMensais = {};
-                        if (d.cat) {
-                            try { d.cat = decodeURIComponent(escape(d.cat)); } catch(e) {}
-                        }
-                        if (d.parcelas > 1 && d.tipo === 'Fixo') d.tipo = 'Parcelado';
-                    });
-                }
-                this.data = { ...defaultState, ...parsed };
+                this.data = normalizeData(docSnap.data());
             } else {
-                // Se não existir, tenta carregar o localStorage antigo pra migrar
+                // Primeiro acesso: migra o backup local SOMENTE se pertencer a este usuário (ou for legado sem dono)
                 const saved = localStorage.getItem(STORAGE_KEY);
-                if (saved) {
-                    const parsed = JSON.parse(saved);
-                    this.data = { ...defaultState, ...parsed };
-                    this.save(); // Já salva na nuvem
+                const owner = localStorage.getItem(OWNER_KEY);
+                if (saved && (!owner || owner === this.userId)) {
+                    this.data = normalizeData(JSON.parse(saved));
+                    migrated = true;
                 }
             }
+            this.cloudReady = true;
         } catch (e) {
-            console.error('Erro ao ler do Firestore:', e);
+            this.cloudReady = false;
+            this.notice('Não foi possível carregar seus dados da nuvem. Para evitar perda de dados, as alterações estão BLOQUEADAS. Recarregue a página ou verifique a conexão.', 'error');
+        }
+        if (migrated) this.save();
+        this.notifyListeners();
+    }
+
+    /** Executa `fn` agrupando todas as chamadas a save() em uma só gravação/renderização. */
+    batch(fn) {
+        this._batching = true;
+        try { fn(); } finally {
+            this._batching = false;
+            this.save();
+        }
+    }
+
+    save() {
+        if (this._batching) return;
+        if (this.userId && !this.cloudReady) {
+            this.notice('Alteração NÃO salva: os dados da nuvem não foram carregados. Recarregue a página.', 'error');
+            this.notifyListeners();
+            return;
+        }
+        try {
+            // Backup local (imediato)
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+            if (this.userId) localStorage.setItem(OWNER_KEY, this.userId);
+        } catch (e) {
+            console.error('Erro ao salvar backup local:', e);
+        }
+        // Nuvem (agrupa várias alterações seguidas em uma única gravação)
+        if (this.userId && db) {
+            this._cloudDirty = true;
+            clearTimeout(this._cloudTimer);
+            this._cloudTimer = setTimeout(() => this.flushCloud(), CLOUD_SAVE_DELAY_MS);
         }
         this.notifyListeners();
     }
 
-    save() {
+    flushCloud() {
+        clearTimeout(this._cloudTimer);
+        if (!this._cloudDirty || !this.userId || !db || !this.cloudReady) return;
+        this._cloudDirty = false;
+        let payload;
         try {
-            // Backup local
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
-            // Nuvem
-            if (this.userId && db) {
-                setDoc(doc(db, 'users', this.userId), this.data).catch(e => console.error('Erro Firestore:', e));
+            payload = stripUndefined(this.data);
+            const size = new Blob([JSON.stringify(payload)]).size;
+            if (size > MAX_DOC_BYTES) {
+                this.notice(`Atenção: seus dados têm ${(size / 1024).toFixed(0)} KB e estão perto do limite de 1 MB do Firestore. Exporte um backup e arquive registros antigos.`, 'warn');
             }
-            this.notifyListeners();
         } catch (e) {
-            console.error('Erro ao salvar:', e);
+            this.notice('Erro ao preparar dados para salvar: ' + e.message, 'error');
+            return;
         }
+        setDoc(doc(db, 'users', this.userId), payload).catch(e => {
+            this._cloudDirty = true;
+            this.notice('Falha ao sincronizar com a nuvem (' + (e.code || e.message) + '). Seus dados continuam salvos neste navegador; tentaremos de novo na próxima alteração.', 'error');
+        });
+    }
+
+    /** Limpa o backup local (usado no logout para não vazar dados entre usuários do mesmo navegador). */
+    clearLocalBackup() {
+        this.flushCloud();
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(OWNER_KEY);
     }
 
     subscribe(callback) {
@@ -145,9 +268,20 @@ class StateManager {
         }
     }
 
+    /** Quantos registros dependem desta conta/cartão (impede exclusão que deixaria registros órfãos). */
+    contarVinculos(id) {
+        return {
+            despesas: this.data.despesas.filter(d => d.cartaoId === id).length,
+            receitas: this.data.receitas.filter(r => r.contaId === id).length
+        };
+    }
+
     deleteConta(id) {
+        const v = this.contarVinculos(id);
+        if (v.despesas + v.receitas > 0) return { ok: false, vinculos: v };
         this.data.contas = this.data.contas.filter(c => c.id !== id);
         this.save();
+        return { ok: true };
     }
 
     /**
@@ -155,7 +289,7 @@ class StateManager {
      */
     addReceita(receita) {
         const newId = 'rec_' + Date.now() + Math.random().toString(36).substr(2, 4);
-        this.data.receitas.push({
+        const nova = {
             id: newId,
             desc: receita.desc,
             data: receita.data,
@@ -163,7 +297,9 @@ class StateManager {
             cat: receita.cat || 'Salário',
             valor: parseFloat(receita.valor) || 0,
             fixo: receita.fixo === true || receita.fixo === 'true'
-        });
+        };
+        if (receita.beneficio === true || receita.beneficio === false) nova.beneficio = receita.beneficio;
+        this.data.receitas.push(nova);
         this.save();
         return newId;
     }
@@ -186,7 +322,7 @@ class StateManager {
      */
     addCartao(cartao) {
         const newId = 'card_' + Date.now() + Math.random().toString(36).substr(2, 4);
-        this.data.cartoes.push({ id: newId, ...cartao });
+        this.data.cartoes.push({ ...cartao, id: newId });
         this.save();
         return newId;
     }
@@ -200,8 +336,11 @@ class StateManager {
     }
 
     deleteCartao(id) {
+        const v = this.contarVinculos(id);
+        if (v.despesas > 0) return { ok: false, vinculos: v };
         this.data.cartoes = this.data.cartoes.filter(c => c.id !== id);
         this.save();
+        return { ok: true };
     }
 
     /**
@@ -248,7 +387,7 @@ class StateManager {
         const idx = this.data.despesas.findIndex(d => d.id === id);
         if (idx !== -1) {
             const d = { ...this.data.despesas[idx], ...updatedFields };
-            if (updatedFields.valorTotal !== undefined || updatedFields.parcelas !== undefined) {
+            if (updatedFields.valorTotal !== undefined || updatedFields.parcelas !== undefined || updatedFields.tipo !== undefined) {
                 const total = parseFloat(d.valorTotal) || 0;
                 const parc = parseInt(d.parcelas) || 1;
                 d.valorParcela = d.tipo === 'Parcelado' ? (total / parc) : total;
@@ -282,17 +421,38 @@ class StateManager {
     }
 
     /**
+     * Encerra uma despesa fixa recorrente: ela deixa de aparecer a partir do mês `aPartirDe`,
+     * preservando todo o histórico dos meses anteriores.
+     */
+    encerrarRecorrencia(id, aPartirDe) {
+        const idx = this.data.despesas.findIndex(d => d.id === id);
+        if (idx !== -1) {
+            this.data.despesas[idx].dataFim = offsetMonth(aPartirDe, -1);
+            this.save();
+        }
+    }
+
+    reativarRecorrencia(id) {
+        const idx = this.data.despesas.findIndex(d => d.id === id);
+        if (idx !== -1) {
+            delete this.data.despesas[idx].dataFim;
+            this.save();
+        }
+    }
+
+    /**
      * Métodos de Manipulação de Investimentos
      */
     addInvestimento(inv) {
         const newId = 'inv_' + Date.now() + Math.random().toString(36).substr(2, 4);
+        const taxa = parseFloat(inv.taxa);
         this.data.investimentos.push({
             id: newId,
             nome: inv.nome,
             tipo: inv.tipo || 'Renda Fixa',
             data: inv.data,
             valor: parseFloat(inv.valor) || 0,
-            taxa: parseFloat(inv.taxa) || 0.85
+            taxa: Number.isFinite(taxa) ? taxa : 0.85 // 0% é um valor válido
         });
         this.save();
         return newId;
@@ -343,21 +503,21 @@ class StateManager {
         this.save();
     }
 
+    /** Atualiza várias chaves de config com uma única gravação. */
+    updateConfigBatch(values) {
+        Object.assign(this.data.config, values);
+        this.save();
+    }
+
     exportJSON() {
-        const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(this.data, null, 2));
-        const downloadAnchor = document.createElement('a');
-        downloadAnchor.setAttribute("href", dataStr);
-        downloadAnchor.setAttribute("download", `backup_nexus_finance_${new Date().toISOString().slice(0, 10)}.json`);
-        document.body.appendChild(downloadAnchor);
-        downloadAnchor.click();
-        downloadAnchor.remove();
+        downloadBlob(JSON.stringify(this.data, null, 2), 'application/json', `backup_nexus_finance_${new Date().toISOString().slice(0, 10)}.json`);
     }
 
     importJSON(jsonString) {
         try {
             const parsed = JSON.parse(jsonString);
-            if (parsed && (parsed.cartoes || parsed.despesas || parsed.contas)) {
-                this.data = { ...defaultState, ...parsed };
+            if (parsed && (Array.isArray(parsed.cartoes) || Array.isArray(parsed.despesas) || Array.isArray(parsed.contas))) {
+                this.data = normalizeData(parsed);
                 this.save();
                 return true;
             }
@@ -368,26 +528,25 @@ class StateManager {
     }
 
     exportCSV() {
-        let csvContent = "data:text/csv;charset=utf-8,";
-        csvContent += "ID;Data;Descrição;Cartão/Conta;Categoria;Tipo;Natureza;Parcelas;Valor Total;Valor Parcela;Status Quitação\n";
-        
+        const header = ['ID', 'Data', 'Descrição', 'Cartão/Conta', 'Categoria', 'Tipo', 'Natureza', 'Parcelas', 'Valor Total', 'Valor Parcela', 'Status Quitação'];
+        const lines = [header.map(csvField).join(';')];
+
         this.data.despesas.forEach(d => {
             const cartaoNome = this.data.cartoes.find(c => c.id === d.cartaoId)?.nome || this.data.contas.find(c => c.id === d.cartaoId)?.nome || 'Conta Geral';
             const status = d.quitada ? `Quitada em ${d.mesQuitacao}` : 'Normal';
-            csvContent += `${d.id};${d.data};"${d.desc}";"${cartaoNome}";"${d.cat}";${d.tipo};"${d.natureza || 'Variável'}";${d.parcelas};${d.valorTotal.toFixed(2)};${d.valorParcela.toFixed(2)};"${status}"\n`;
+            const fmt = (n) => (Number(n) || 0).toFixed(2).replace('.', ','); // decimal pt-BR p/ Excel
+            lines.push([
+                d.id, d.data, d.desc, cartaoNome, d.cat, d.tipo, d.natureza || 'variavel',
+                d.parcelas, fmt(d.valorTotal), fmt(d.valorParcela), status
+            ].map(csvField).join(';'));
         });
 
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", `relatorio_despesas_${new Date().toISOString().slice(0, 10)}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
+        // BOM UTF-8 para o Excel reconhecer acentos
+        downloadBlob('\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8', `relatorio_despesas_${new Date().toISOString().slice(0, 10)}.csv`);
     }
 
     resetAllData() {
-        this.data = JSON.parse(JSON.stringify(defaultState));
+        this.data = makeDefaultState();
         this.save();
     }
 
@@ -395,9 +554,8 @@ class StateManager {
      * Carregar Dados de Demonstração Completo (V2 com Contas, Receitas e Fixo/Variável)
      */
     loadDemoData() {
-        const curMonth = new Date().toISOString().slice(0, 7); // ex: 2026-07
+        const curMonth = localMonth(); // ex: 2026-07
         const prevMonth = this.getOffsetMonth(curMonth, -1);
-        const nextMonth = this.getOffsetMonth(curMonth, 1);
 
         const idItau = 'conta_itau';
         const idNubankConta = 'conta_nubank';
@@ -407,7 +565,7 @@ class StateManager {
         const idXPCard = 'card_xp_infinite';
         const idItauCard = 'card_itau_personnalite';
 
-        this.data = {
+        this.data = normalizeData({
             config: {
                 mesAtual: curMonth,
                 simTaxa: 0.88,
@@ -428,9 +586,9 @@ class StateManager {
                 { id: 'rec_5', desc: 'Salário Líquido Mensal (Mês Anterior)', data: `${prevMonth}-01`, contaId: idItau, cat: 'Salário', valor: 18500.00, fixo: true }
             ],
             cartoes: [
-                { id: idNubankCard, nome: 'Nubank Black Infinite', limite: 18000.00, cor: 'purple', fechamento: 5, vencimento: 12 },
-                { id: idXPCard, nome: 'XP Visa Infinite', limite: 25000.00, cor: 'black', fechamento: 15, vencimento: 22 },
-                { id: idItauCard, nome: 'Itaú Personnalité Mastercard', limite: 15000.00, cor: 'blue', fechamento: 25, vencimento: 2 }
+                { id: idNubankCard, nome: 'Nubank Black Infinite', limite: 18000.00, cor: 'purple', diaFechamento: 5, diaVencimento: 12 },
+                { id: idXPCard, nome: 'XP Visa Infinite', limite: 25000.00, cor: 'black', diaFechamento: 15, diaVencimento: 22 },
+                { id: idItauCard, nome: 'Itaú Personnalité Mastercard', limite: 15000.00, cor: 'blue', diaFechamento: 25, diaVencimento: 2 }
             ],
             despesas: [
                 // GASTOS FIXOS (Internet, Aluguel, Plano de Saúde, Seguro, Assinaturas)
@@ -468,25 +626,33 @@ class StateManager {
                 { id: 'vavr_5', desc: 'Padaria & Café da Tarde', beneficio: 'VR', data: `${curMonth}-09`, valor: 32.00, cat: 'Lanche / Café' },
                 { id: 'vavr_6', desc: 'Restaurante Italiano (Almoço de Negócios)', beneficio: 'VR', data: `${curMonth}-11`, valor: 115.00, cat: 'Restaurante / Almoço' }
             ]
-        };
+        });
         this.save();
     }
 
     getOffsetMonth(baseMonthStr, offset) {
-        const [y, m] = baseMonthStr.split('-').map(Number);
-        const date = new Date(y, m - 1 + offset, 1);
-        return date.toISOString().slice(0, 7);
+        return offsetMonth(baseMonthStr, offset);
     }
-    // Bulk import transactions from CSV
+
+    /**
+     * Importação em massa de transações (CSV).
+     * - `tx.amount` é o valor da PARCELA/lançamento no extrato.
+     * - Parcelado: `tx.installment` = total de parcelas, `tx.currentInstallment` = parcela atual do extrato.
+     *   A data da compra é recuada (parcela atual - 1) meses para que a parcela caia no mês correto.
+     */
     addTransactionsFromImport(transactions) {
+        this.batch(() => this._importarTransacoes(transactions));
+    }
+
+    _importarTransacoes(transactions) {
         transactions.forEach(tx => {
             if (tx.action === 'ignore') return;
 
             const isReceita = tx.type === 'credito';
             
             if (tx.action === 'replace' && tx.conflictId) {
-                if (isReceita) this.deleteReceita(tx.conflictId);
-                else this.deleteCompra(tx.conflictId);
+                if (isReceita) this.data.receitas = this.data.receitas.filter(r => r.id !== tx.conflictId);
+                else this.data.despesas = this.data.despesas.filter(d => d.id !== tx.conflictId);
             }
             
             if (isReceita) {
@@ -499,17 +665,20 @@ class StateManager {
                     valor: tx.amount
                 });
             } else {
-                const parcelas = tx.installment || 1;
-                const tipo = parcelas > 1 ? 'Parcelado' : 'A vista';
+                const totalParcelas = Math.max(1, parseInt(tx.installment) || 1);
+                const parcelaAtual = Math.min(totalParcelas, Math.max(1, parseInt(tx.currentInstallment) || 1));
+                const tipo = totalParcelas > 1 ? 'Parcelado' : 'A vista';
+                const valorParcela = Math.abs(tx.amount);
                 this.addCompra({
                     desc: tx.description,
-                    data: tx.date,
+                    data: tipo === 'Parcelado' ? shiftDateMonths(tx.date, -(parcelaAtual - 1)) : tx.date,
                     cartaoId: tx.accountId,
                     cat: tx.category || 'Outros',
                     natureza: tx.natureza || 'Variável',
                     tipo: tipo,
-                    parcelas: parcelas,
-                    valorTotal: Math.abs(tx.amount) // Store positive amount for despesas
+                    rateio: tx.rateio || { 'meu': 100 },
+                    parcelas: totalParcelas,
+                    valorTotal: valorParcela * totalParcelas // addCompra divide pelo nº de parcelas
                 });
             }
         });

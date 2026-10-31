@@ -1,7 +1,17 @@
-import { importCsv } from './js/importCsv.js';
-import * as fs from 'fs';
-import Papa from 'papaparse';
-global.Papa = Papa;
+import assert from 'node:assert/strict';
+import {
+    localISODate,
+    localMonth,
+    offsetMonth,
+    shiftDateMonths,
+    escapeHtml,
+    stripUndefined
+} from './js/utils.js';
+import {
+    calcEngine,
+    isReceitaBeneficio
+} from './js/calculations.js';
+import { importCsv, parseInstallment } from './js/importCsv.js';
 
 global.File = class File {
     constructor(chunks, name) {
@@ -16,18 +26,119 @@ global.FileReader = class FileReader {
             if (this.onload) {
                 this.onload({ target: { result: file.content } });
             }
-        }, 10);
+        }, 5);
     }
 };
 
-const csvContent = `Data;Lançamento;Valor
-15/06/2026;Compra Amazon;-150.00`;
+async function runTests() {
+    console.log('=== Iniciando Suite de Testes Automatizados ===');
 
-const fakeFile = new File([csvContent], 'extrato.csv');
+    // 1. Testes de utils.js
+    const dLocal = new Date(2026, 2, 5, 22, 30, 0); // 2026-03-05 22:30 local
+    assert.equal(localISODate(dLocal), '2026-03-05', 'localISODate deve respeitar fuso local');
+    assert.equal(localMonth(dLocal), '2026-03', 'localMonth deve respeitar fuso local');
+    assert.equal(offsetMonth('2026-01', -1), '2025-12', 'offsetMonth deve voltar ano corretamente');
+    assert.equal(offsetMonth('2026-11', 2), '2027-01', 'offsetMonth deve avançar ano corretamente');
+    assert.equal(shiftDateMonths('2026-03-31', -1), '2026-02-28', 'shiftDateMonths deve limitar último dia do mês');
+    assert.equal(escapeHtml('<img src=x onerror=alert(1)>'), '&lt;img src=x onerror=alert(1)&gt;', 'escapeHtml deve sanitizar XSS');
+    assert.deepEqual(
+        stripUndefined({ a: 1, b: undefined, nested: { c: 'ok', d: undefined } }),
+        { a: 1, nested: { c: 'ok' } },
+        'stripUndefined deve remover campos undefined recursivamente'
+    );
+    console.log('✓ utils.js passou em todos os testes');
 
-importCsv(fakeFile).then(res => {
-    console.log('RESULTADO DA IMPORTAÇÃO:');
-    console.log(JSON.stringify(res, null, 2));
-}).catch(err => {
-    console.error('ERRO:', err);
+    // 2. Memoização O(N) para fixo_variavel em calculations.js
+    const despFixoVar = {
+        id: 'fv1',
+        desc: 'Conta de Luz',
+        valorTotal: 200,
+        valorParcela: 200,
+        parcelas: 1,
+        tipo: 'A vista',
+        data: '2024-01-10',
+        natureza: 'fixo_variavel',
+        valoresMensais: { '2024-01': 200, '2024-02': 230, '2024-03': 260 }
+    };
+    const t0 = performance.now();
+    const memo = new Map();
+    const inc24 = calcEngine.getIncidenciaDespesaNoMes(despFixoVar, '2026-12', memo);
+    const elapsedMs = performance.now() - t0;
+    assert.equal(inc24?.ativa, true);
+    assert.ok(elapsedMs < 50, `Cálculo de 36 meses fixo_variavel deve ser instantâneo (<50ms), levou ${elapsedMs.toFixed(2)}ms`);
+
+    // 3. Encerramento de recorrência (dataFim)
+    const despEncerrada = {
+        ...despFixoVar,
+        id: 'fv2',
+        data: '2026-01-10',
+        dataFim: '2026-05'
+    };
+    assert.equal(calcEngine.getIncidenciaDespesaNoMes(despEncerrada, '2026-05')?.ativa, true, 'Deve incidir até o mês de dataFim');
+    assert.equal(calcEngine.getIncidenciaDespesaNoMes(despEncerrada, '2026-06'), null, 'Não deve incidir após dataFim');
+
+    // 4. calcFixoVsVariavel deve popular itensFixos
+    const fvRes = calcEngine.calcFixoVsVariavel([despFixoVar], '2026-03');
+    assert.equal(fvRes.itensFixos.length, 1, 'itensFixos deve incluir fixo_variavel/fixo_absoluto');
+
+    // 5. calcGastosPorCategoria deve respeitar rateio (valorMeu)
+    const despRateada = {
+        id: 'r1',
+        desc: 'Jantar Dividido',
+        valorTotal: 300,
+        valorParcela: 300,
+        parcelas: 1,
+        tipo: 'A vista',
+        data: '2026-03-15',
+        cat: 'Alimentação',
+        natureza: 'variavel',
+        rateio: { meu: 40, Amigo: 60 }
+    };
+    const catRes = calcEngine.calcGastosPorCategoria([despRateada], '2026-03');
+    assert.equal(catRes.data[0], 120, 'Gastos por categoria deve considerar apenas a parte meu (40% de 300 = 120)');
+
+    // 6. calcContasSaldos deve ignorar órfãos e expor somaSaldosContas e saldoTotalAcumulado
+    const contas = [{ id: 'c1', nome: 'Conta Principal', saldoInicial: 1000 }];
+    const cartoes = [{ id: 'card1', nome: 'Cartão Nubank' }];
+    const receitas = [{ id: 'rec1', desc: 'Salário', valor: 5000, data: '2026-03-05', contaId: 'c1', fixo: false }];
+    const despesasContas = [
+        { id: 'd_ok', desc: 'Compra Débito', valorTotal: 500, valorParcela: 500, parcelas: 1, tipo: 'A vista', data: '2026-03-10', cartaoId: 'c1', natureza: 'variavel' },
+        { id: 'd_orfao', desc: 'Cartão Excluído', valorTotal: 900, valorParcela: 900, parcelas: 1, tipo: 'A vista', data: '2026-03-10', cartaoId: 'deleted_card_id', natureza: 'variavel' }
+    ];
+    const saldosRes = calcEngine.calcContasSaldos(contas, receitas, despesasContas, '2026-03', cartoes);
+    assert.equal(saldosRes.somaSaldosContas, 5500, 'somaSaldosContas deve ser 1000 + 5000 - 500 = 5500 (ignorando órfão)');
+    assert.equal(saldosRes.saldoTotalAcumulado, 5500, 'saldoTotalAcumulado sem faturas de cartão ativo deve ser 5500');
+
+    // 7. calcInvestimentos deve aceitar taxa 0%
+    const invZero = calcEngine.calcInvestimentos([{ id: 'i1', nome: 'Caixa', valor: 1000, taxa: 0 }], { simTaxa: 0.85, simAporte: 0 });
+    assert.equal(invZero.rendimentoMensalTotal, 0, 'Rendimento com taxa 0% deve ser 0');
+
+    // 8. isReceitaBeneficio não deve ter falsos positivos
+    assert.equal(isReceitaBeneficio({ desc: 'Carga VA Mensal', cat: 'Benefício' }), true);
+    assert.equal(isReceitaBeneficio({ desc: 'Vale Refeição (VR)', cat: 'Outros' }), true);
+    assert.equal(isReceitaBeneficio({ desc: 'Venda de Carro', cat: 'Outros' }), false);
+    assert.equal(isReceitaBeneficio({ desc: 'Freelance Java', cat: 'Serviços/Freelance' }), false);
+    assert.equal(isReceitaBeneficio({ desc: 'Aluguel Vaga Garagem', cat: 'Aluguel Recebido' }), false);
+    console.log('✓ calculations.js passou em todos os testes');
+
+    // 9. parseInstallment e importCsv
+    assert.deepEqual(parseInstallment('03/10', 'Compra Loja'), { atual: 3, total: 10 });
+    assert.deepEqual(parseInstallment('', 'Notebook Parcela 2 de 5'), { atual: 2, total: 5 });
+    assert.deepEqual(parseInstallment('Única', 'Supermercado'), { atual: 1, total: 1 });
+
+    const csvContent = `Data;Lançamento;Parcela;Valor\n15/06/2026;Compra Amazon;03/10;150,00`;
+    const fakeFile = new File([csvContent], 'extrato.csv');
+    const parsedCsv = await importCsv(fakeFile);
+    assert.equal(parsedCsv.length, 1);
+    assert.equal(parsedCsv[0].installment, 10);
+    assert.equal(parsedCsv[0].currentInstallment, 3);
+    assert.equal(parsedCsv[0].rawAmount, 150);
+    console.log('✓ importCsv.js passou em todos os testes');
+
+    console.log('=== TODOS OS TESTES PASSARAM COM SUCESSO! ===');
+}
+
+runTests().catch(err => {
+    console.error('FALHA NOS TESTES:', err);
+    process.exit(1);
 });

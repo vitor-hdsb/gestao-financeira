@@ -4,6 +4,9 @@
  * Despesas (com classificação Fixo/Variável), Investimentos e VA/VR.
  */
 
+import { escapeHtml, localISODate } from '../utils.js';
+import { valorMeu } from '../calculations.js';
+
 export const tableRenderer = {
     formatCurrency(value) {
         return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value || 0);
@@ -44,8 +47,8 @@ export const tableRenderer = {
                 <div class="conta-item ${colorMap[c.cor] || 'card-theme-blue'}">
                     <div class="cc-header">
                         <div>
-                            <span class="text-xs uppercase opacity-75 font-semibold tracking-wider">${c.banco}</span>
-                            <h4 class="cc-name text-lg">${c.nome}</h4>
+                            <span class="text-xs uppercase opacity-75 font-semibold tracking-wider">${escapeHtml(c.banco)}</span>
+                            <h4 class="cc-name text-lg">${escapeHtml(c.nome)}</h4>
                         </div>
                         <div style="display: flex; gap: 8px;">
                             <button class="btn btn-icon btn-sm" style="background: rgba(0,0,0,0.3); border: none; color: white;" onclick="app.editConta('${c.id}')" title="Editar Conta">
@@ -114,9 +117,9 @@ export const tableRenderer = {
             return `
                 <tr id="row-rec-${r.id}">
                     <td>${this.formatDate(r.data)}</td>
-                    <td class="font-semibold text-primary">${r.desc}</td>
-                    <td><span class="badge badge-info"><i data-lucide="landmark"></i> ${contaNome}</span></td>
-                    <td>${r.cat}</td>
+                    <td class="font-semibold text-primary">${escapeHtml(r.desc)}</td>
+                    <td><span class="badge badge-info"><i data-lucide="landmark"></i> ${escapeHtml(contaNome)}</span></td>
+                    <td>${escapeHtml(r.cat)}</td>
                     <td>${badgeTipo}</td>
                     <td class="text-right font-bold emerald-text text-base">+ ${this.formatCurrency(r.valor)}</td>
                     <td class="text-center">
@@ -139,8 +142,8 @@ export const tableRenderer = {
         const emptyRow = document.getElementById('row-empty-receitas');
         if (emptyRow) emptyRow.remove();
 
-        const curDate = new Date().toISOString().slice(0, 10);
-        const contasOpts = contas.map(c => `<option value="${c.id}">${c.banco} - ${c.nome}</option>`).join('');
+        const curDate = localISODate();
+        const contasOpts = contas.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.banco)} - ${escapeHtml(c.nome)}</option>`).join('');
 
         const tr = document.createElement('tr');
         tr.className = 'inline-add-row bg-surface';
@@ -213,12 +216,14 @@ export const tableRenderer = {
         container.innerHTML = cartoes.map(card => {
             const fatura = faturasPorCartao[card.id] || { totalGeral: 0, totalPorDono: { 'meu': 0 } };
             const donosList = Object.keys(fatura.totalPorDono).filter(k => fatura.totalPorDono[k] > 0);
+            // O limite do cartão é consumido pela fatura inteira (inclusive a parte de terceiros)
+            const totalFaturaBruta = Object.values(fatura.totalPorDono).reduce((a, b) => a + b, 0);
             
             let donosHtml = donosList.map(dono => {
                 const isMeu = dono === 'meu';
                 const label = isMeu ? 'Meu' : dono;
                 return `<div style="display:flex; justify-content:space-between; font-size:12px; margin-top:4px;">
-                            <span>${label}:</span>
+                            <span>${escapeHtml(label)}:</span>
                             <strong>${this.formatCurrency(fatura.totalPorDono[dono])}</strong>
                         </div>`;
             }).join('');
@@ -229,7 +234,7 @@ export const tableRenderer = {
             return `
                 <div class="credit-card-item ${colorMap[card.cor] || 'card-theme-purple'}">
                     <div class="cc-header">
-                        <span class="cc-name">${card.nome}</span>
+                        <span class="cc-name">${escapeHtml(card.nome)}</span>
                         <div style="display: flex; gap: 8px;">
                             <button class="btn btn-icon btn-sm" style="background: rgba(0,0,0,0.3); border: none; color: white;" onclick="app.editCartao('${card.id}')" title="Editar Cartão">
                                 <i data-lucide="edit-2"></i>
@@ -248,12 +253,12 @@ export const tableRenderer = {
                     </div>
                     <div class="cc-footer">
                         <div class="cc-limite">
-                            <span>Limite Disponível</span>
-                            <strong>${this.formatCurrency(card.limite)}</strong>
+                            <span title="Limite total menos a fatura do mês selecionado">Limite Disponível</span>
+                            <strong>${this.formatCurrency((card.limite || 0) - totalFaturaBruta)}</strong>
                         </div>
                         <div class="cc-datas">
-                            <div>Fechamento: dia ${card.fechamento || 5}</div>
-                            <div>Vencimento: dia ${card.vencimento || 12}</div>
+                            <div>Fechamento: dia ${card.diaFechamento ?? card.fechamento ?? 5}</div>
+                            <div>Vencimento: dia ${card.diaVencimento ?? card.vencimento ?? 12}</div>
                         </div>
                     </div>
                 </div>
@@ -299,7 +304,7 @@ export const tableRenderer = {
                 groups[groupName] = { name: groupName, items: [], total: 0 };
             }
             groups[groupName].items.push(item);
-            groups[groupName].total += item.incidencia.valor;
+            groups[groupName].total += valorMeu(item, item.incidencia.valor);
         });
 
         const sortedGroupNames = Object.keys(groups).sort();
@@ -313,7 +318,7 @@ export const tableRenderer = {
             finalHtml += `
                 <tr class="group-header" style="background: rgba(255,255,255,0.05); border-top: 2px solid rgba(255,255,255,0.1); border-bottom: 1px solid rgba(255,255,255,0.1);">
                     <td colspan="12" style="font-weight: 700; font-size: 1.1rem; padding: 12px 16px; color: var(--text-primary);">
-                        ${g.name}
+                        ${escapeHtml(g.name)}
                         <span style="float:right; color: var(--text-secondary); font-size: 1rem; font-weight: 500;">Subtotal: ${this.formatCurrency(g.total)}</span>
                     </td>
                 </tr>
@@ -330,21 +335,22 @@ export const tableRenderer = {
                 origemSelect += `<optgroup label="Contas">`;
                 contas.forEach(c => {
                     const sel = c.id === item.cartaoId ? 'selected' : '';
-                    origemSelect += `<option value="${c.id}" ${sel} style="color:black;">🏛️ ${c.banco} - ${c.nome}</option>`;
+                    origemSelect += `<option value="${escapeHtml(c.id)}" ${sel} style="color:black;">🏛️ ${escapeHtml(c.banco)} - ${escapeHtml(c.nome)}</option>`;
                 });
                 origemSelect += `</optgroup><optgroup label="Cartões">`;
                 cartoes.forEach(c => {
                     const sel = c.id === item.cartaoId ? 'selected' : '';
-                    origemSelect += `<option value="${c.id}" ${sel} style="color:black;">💳 ${c.nome}</option>`;
+                    origemSelect += `<option value="${escapeHtml(c.id)}" ${sel} style="color:black;">💳 ${escapeHtml(c.nome)}</option>`;
                 });
                 origemSelect += `</optgroup></select>`;
 
-                // Cat Select
+                // Cat Select (inclui a categoria atual mesmo que não esteja na lista padrão, ex.: vinda de CSV)
                 const categorias = ['Moradia', 'Alimentação', 'Transporte', 'Saúde', 'Educação', 'Lazer', 'Compras', 'Dívidas', 'Investimentos', 'Outros'];
+                if (item.cat && !categorias.includes(item.cat)) categorias.push(item.cat);
                 let catSelect = `<select class="inline-edit form-input" style="background:transparent; color:white; border:none; border-bottom:1px solid rgba(255,255,255,0.2); width:120px; font-size:14px;" onchange="app.updateExpenseField('${item.id}', 'cat', this.value)">`;
                 categorias.forEach(c => {
                     const sel = c === item.cat ? 'selected' : '';
-                    catSelect += `<option value="${c}" ${sel} style="color:black;">${c}</option>`;
+                    catSelect += `<option value="${escapeHtml(c)}" ${sel} style="color:black;">${escapeHtml(c)}</option>`;
                 });
                 catSelect += `</select>`;
 
@@ -371,12 +377,12 @@ export const tableRenderer = {
                     if (rDono === 'meu') {
                         badgeDono += `<span class="badge" style="background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); font-size:10px;">👤 Meu ${pct}%</span>`;
                     } else {
-                        badgeDono += `<span class="badge" style="background: var(--primary-color); color: white; font-size:10px;">👥 ${rDono} ${pct}%</span>`;
+                        badgeDono += `<span class="badge" style="background: var(--primary-color); color: white; font-size:10px;">👥 ${escapeHtml(rDono)} ${pct}%</span>`;
                     }
                     
                     const valorCalculado = inc.valor * (pct / 100);
                     const nomeLabel = rDono === 'meu' ? 'Meu' : rDono;
-                    rateioRsHtml += `<span>${nomeLabel}: ${this.formatCurrency(valorCalculado)}</span>`;
+                    rateioRsHtml += `<span>${escapeHtml(nomeLabel)}: ${this.formatCurrency(valorCalculado)}</span>`;
                 }
                 badgeDono += `</div>`;
                 rateioRsHtml += `</div>`;
@@ -396,10 +402,22 @@ export const tableRenderer = {
                     statusBadge = `<span class="badge" style="background: rgba(255,255,255,0.1);"><i data-lucide="check"></i> Lançado</span>`;
                 }
 
+                let actionRecorrencia = '';
+                const ehRecorrente = !(item.tipo === 'Parcelado' && item.parcelas > 1) && (item.natureza === 'fixo_absoluto' || item.natureza === 'fixo_variavel');
+                if (ehRecorrente) {
+                    if (item.dataFim) {
+                        statusBadge = `<span class="badge badge-success" title="Recorrência encerrada após ${escapeHtml(item.dataFim)}"><i data-lucide="check-circle-2"></i> Encerrada em ${escapeHtml(item.dataFim)}</span>`;
+                        actionRecorrencia = `<button class="btn btn-outline btn-sm text-xs" onclick="app.reativarRecorrencia('${item.id}')" title="Voltar a cobrar esta despesa todo mês">Reativar</button>`;
+                    } else {
+                        statusBadge = `<span class="badge badge-info"><i data-lucide="repeat"></i> Recorrente</span>`;
+                        actionRecorrencia = `<button class="btn btn-outline btn-sm text-xs" onclick="app.encerrarRecorrencia('${item.id}', '${mesReferencia}')" title="Parar de cobrar a partir deste mês, mantendo o histórico">⏹ Encerrar</button>`;
+                    }
+                }
+
                 return `
                     <tr>
                         <td><input type="date" value="${item.data}" class="form-input inline-edit" style="width:130px; font-size:14px; background:transparent; border-bottom:1px solid rgba(255,255,255,0.2); padding:2px;" onchange="app.updateExpenseField('${item.id}', 'data', this.value)"></td>
-                        <td><input type="text" value="${item.desc.replace(/"/g, '&quot;')}" class="form-input inline-edit" style="width:100%; min-width:160px; font-size:14px; background:transparent; border-bottom:1px solid rgba(255,255,255,0.2); padding:2px;" onchange="app.updateExpenseField('${item.id}', 'desc', this.value)"></td>
+                        <td><input type="text" value="${escapeHtml(item.desc)}" class="form-input inline-edit" style="width:100%; min-width:160px; font-size:14px; background:transparent; border-bottom:1px solid rgba(255,255,255,0.2); padding:2px;" onchange="app.updateExpenseField('${item.id}', 'desc', this.value)"></td>
                         <td>${badgeDono}</td>
                         <td>${rateioRsHtml}</td>
                         <td>${origemSelect}</td>
@@ -421,7 +439,8 @@ export const tableRenderer = {
                         <td>
                             <div style="display:flex; gap:5px;">
                                 ${actionQuitacao}
-                                <button class="btn btn-icon btn-sm text-rose-500" onclick="app.deleteCompra('${item.id}')" title="Excluir"><i data-lucide="trash-2"></i></button>
+                                ${actionRecorrencia}
+                                <button class="btn btn-icon btn-sm text-rose-500" onclick="app.deleteCompra('${item.id}')" title="Excluir (apaga também os meses anteriores)"><i data-lucide="trash-2"></i></button>
                             </div>
                         </td>
                     </tr>
@@ -443,11 +462,11 @@ export const tableRenderer = {
         const emptyRow = document.getElementById('row-empty-despesas');
         if (emptyRow) emptyRow.remove();
 
-        const curDate = new Date().toISOString().slice(0, 10);
+        const curDate = localISODate();
         let origensOpts = '<optgroup label="Contas & Carteiras">';
-        if (contas) contas.forEach(c => origensOpts += `<option value="${c.id}">🏛️ ${c.banco} - ${c.nome}</option>`);
+        if (contas) contas.forEach(c => origensOpts += `<option value="${escapeHtml(c.id)}">🏛️ ${escapeHtml(c.banco)} - ${escapeHtml(c.nome)}</option>`);
         origensOpts += '</optgroup><optgroup label="Cartões de Crédito">';
-        cartoes.forEach(c => origensOpts += `<option value="${c.id}">💳 ${c.nome}</option>`);
+        cartoes.forEach(c => origensOpts += `<option value="${escapeHtml(c.id)}">💳 ${escapeHtml(c.nome)}</option>`);
         origensOpts += '</optgroup>';
 
         const tr = document.createElement('tr');
@@ -544,8 +563,8 @@ export const tableRenderer = {
             return `
                 <tr id="row-inv-${inv.id}">
                     <td>${this.formatDate(inv.data)}</td>
-                    <td class="font-semibold text-primary">${inv.nome}</td>
-                    <td><span class="badge badge-violet"><i data-lucide="shield-check"></i> ${inv.tipo}</span></td>
+                    <td class="font-semibold text-primary">${escapeHtml(inv.nome)}</td>
+                    <td><span class="badge badge-violet"><i data-lucide="shield-check"></i> ${escapeHtml(inv.tipo)}</span></td>
                     <td class="text-right">${taxa.toFixed(2)}% a.m.</td>
                     <td class="text-right font-bold violet-text">${this.formatCurrency(inv.valor)}</td>
                     <td class="text-right font-bold emerald-text">+ ${this.formatCurrency(rendMensal)} / mês</td>
@@ -570,7 +589,7 @@ export const tableRenderer = {
         const emptyRow = document.getElementById('row-empty-investimentos');
         if (emptyRow) emptyRow.remove();
 
-        const curDate = new Date().toISOString().slice(0, 10);
+        const curDate = localISODate();
         const tr = document.createElement('tr');
         tr.className = 'inline-add-row bg-surface';
         tr.innerHTML = `
@@ -606,7 +625,7 @@ export const tableRenderer = {
                 nome,
                 data: document.getElementById('inline-inv-data').value,
                 tipo: document.getElementById('inline-inv-tipo').value,
-                taxa: parseFloat(document.getElementById('inline-inv-taxa').value) || 0.85,
+                taxa: Number.isFinite(parseFloat(document.getElementById('inline-inv-taxa').value)) ? parseFloat(document.getElementById('inline-inv-taxa').value) : 0.85,
                 valor
             });
         });
@@ -642,9 +661,9 @@ export const tableRenderer = {
             return `
                 <tr id="row-vavr-${g.id}">
                     <td>${this.formatDate(g.data)}</td>
-                    <td class="font-semibold text-primary">${g.desc}</td>
+                    <td class="font-semibold text-primary">${escapeHtml(g.desc)}</td>
                     <td>${badgeBeneficio}</td>
-                    <td>${g.cat || 'Alimentação'}</td>
+                    <td>${escapeHtml(g.cat || 'Alimentação')}</td>
                     <td class="text-right font-bold cyan-text text-base">${this.formatCurrency(g.valor)}</td>
                     <td class="text-center">
                         <button class="btn btn-icon btn-sm text-danger" onclick="app.deleteVaVr('${g.id}')" title="Excluir Gasto">
@@ -666,7 +685,7 @@ export const tableRenderer = {
         const emptyRow = document.getElementById('row-empty-vavr');
         if (emptyRow) emptyRow.remove();
 
-        const curDate = new Date().toISOString().slice(0, 10);
+        const curDate = localISODate();
         const tr = document.createElement('tr');
         tr.className = 'inline-add-row bg-surface';
         tr.innerHTML = `

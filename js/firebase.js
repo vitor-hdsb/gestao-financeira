@@ -1,8 +1,8 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { initializeApp } from "firebase/app";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "firebase/auth";
+import { getFirestore, doc, setDoc, getDoc } from "firebase/firestore";
 
-// COLOQUE SUAS CHAVES DO FIREBASE AQUI
+// Chaves públicas do app web Firebase (a segurança real vem das Regras do Firestore — ver firestore.rules).
 const firebaseConfig = {
   apiKey: "AIzaSyByEEQIPj7Mlxv5qoQUGR8zTUuaZILUQ7M",
   authDomain: "gestaofinanceira-e99b3.firebaseapp.com",

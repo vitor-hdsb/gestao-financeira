@@ -5,13 +5,43 @@
  * e Motor de Previsibilidade Futura & Simulação Orçamentária (1 a 12 Meses).
  */
 
+import { offsetMonth } from './utils.js';
+
+// Natureza é guardada em formatos diferentes ('Fixo', 'Variável', 'fixo_absoluto'...). Normaliza para um só.
+export function normalizeNatureza(n) {
+    if (n === 'Fixo') return 'fixo_absoluto';
+    if (n === 'Variável' || !n) return 'variavel';
+    return n;
+}
+
+export function isFixoNatureza(n) {
+    const v = normalizeNatureza(n);
+    return v === 'fixo_absoluto' || v === 'fixo_variavel';
+}
+
+// Receitas de benefício (VA/VR/vale) — palavras inteiras, para não casar "Nova", "Vaga", etc.
+const REGEX_BENEFICIO = /\b(va|vr|vale)\b/i;
+export function isReceitaBeneficio(r) {
+    if (r.beneficio === true) return true;
+    if (r.beneficio === false) return false;
+    return REGEX_BENEFICIO.test(r.desc || '');
+}
+
+/** Divisão de custos de uma despesa (compatível com o campo legado `dono`). */
+export function getRateio(d) {
+    return d.rateio || (d.dono ? { [d.dono]: 100 } : { 'meu': 100 });
+}
+
+/** Parcela que cabe ao usuário ("meu") em determinado valor. */
+export function valorMeu(d, valor) {
+    return valor * ((getRateio(d)['meu'] || 0) / 100);
+}
+
 export const calcEngine = {
     getMesesLista(mesReferencia) {
-        const [y, m] = mesReferencia.split('-').map(Number);
         const lista = [];
         for (let i = -3; i <= 12; i++) {
-            const date = new Date(y, m - 1 + i, 1);
-            lista.push(date.toISOString().slice(0, 7));
+            lista.push(offsetMonth(mesReferencia, i));
         }
         return lista;
     },
@@ -23,38 +53,45 @@ export const calcEngine = {
     },
 
     getOffsetMonth(baseMonthStr, offset) {
-        const [y, m] = baseMonthStr.split('-').map(Number);
-        const date = new Date(y, m - 1 + offset, 1);
-        return date.toISOString().slice(0, 7);
+        return offsetMonth(baseMonthStr, offset);
     },
 
-    _getValorHistorico(despesa, targetMes) {
+    /**
+     * Valor da despesa recorrente em `targetMes`.
+     * 'fixo_variavel': valor digitado no mês, ou média dos 3 meses anteriores.
+     * Memoizado (Map) para evitar a recursão exponencial.
+     */
+    _getValorHistorico(despesa, targetMes, memo = new Map()) {
         if (despesa.valoresMensais && despesa.valoresMensais[targetMes] !== undefined) {
             return despesa.valoresMensais[targetMes];
         }
-        if (despesa.natureza === 'fixo_absoluto') return despesa.valorTotal;
-        
-        // fixo_variavel
+        if (normalizeNatureza(despesa.natureza) === 'fixo_absoluto') return despesa.valorTotal;
+        if (memo.has(targetMes)) return memo.get(targetMes);
+
         const mesCompra = despesa.data.slice(0, 7);
         const [anoC, mesC] = mesCompra.split('-').map(Number);
         const [anoR, mesR] = targetMes.split('-').map(Number);
         const diffMeses = (anoR - anoC) * 12 + (mesR - mesC);
-        
-        if (diffMeses <= 0) return despesa.valorTotal;
-        
-        let sum = 0;
-        let count = 0;
-        for (let i = 1; i <= 3; i++) {
-            if (diffMeses - i >= 0) {
-                const pastMes = this.getOffsetMonth(targetMes, -i);
-                sum += this._getValorHistorico(despesa, pastMes);
-                count++;
+
+        let result;
+        if (diffMeses <= 0) {
+            result = despesa.valorTotal;
+        } else {
+            let sum = 0;
+            let count = 0;
+            for (let i = 1; i <= 3; i++) {
+                if (diffMeses - i >= 0) {
+                    sum += this._getValorHistorico(despesa, offsetMonth(targetMes, -i), memo);
+                    count++;
+                }
             }
+            result = count > 0 ? sum / count : despesa.valorTotal;
         }
-        return count > 0 ? sum / count : despesa.valorTotal;
+        memo.set(targetMes, result);
+        return result;
     },
 
-    getIncidenciaDespesaNoMes(despesa, mesReferencia) {
+    getIncidenciaDespesaNoMes(despesa, mesReferencia, memo = undefined) {
         const mesCompra = despesa.data.slice(0, 7);
         const [anoC, mesC] = mesCompra.split('-').map(Number);
         const [anoR, mesR] = mesReferencia.split('-').map(Number);
@@ -62,16 +99,18 @@ export const calcEngine = {
         const diffMeses = (anoR - anoC) * 12 + (mesR - mesC);
 
         if (diffMeses < 0) return null;
-        
+
         const isParcelado = despesa.tipo === 'Parcelado' && despesa.parcelas > 1;
-        const isRecorrente = !isParcelado && (despesa.natureza === 'fixo_absoluto' || despesa.natureza === 'fixo_variavel' || despesa.natureza === 'Fixo');
+        const isRecorrente = !isParcelado && isFixoNatureza(despesa.natureza);
 
         if (isRecorrente) {
+            // Recorrência encerrada (dataFim = último mês em que a despesa ainda ocorre)
+            if (despesa.dataFim && mesReferencia > despesa.dataFim) return null;
             return {
                 ativa: true,
                 numeroParcela: diffMeses + 1,
                 totalParcelas: 999,
-                valor: this._getValorHistorico(despesa, mesReferencia),
+                valor: this._getValorHistorico(despesa, mesReferencia, memo),
                 quitadaNoMes: false
             };
         }
@@ -129,9 +168,7 @@ export const calcEngine = {
         const totalPorDono = { 'meu': 0 };
 
         despesas.forEach(d => {
-            const normalizedNatureza = d.natureza === 'Fixo' ? 'fixo_absoluto' : 
-                                     d.natureza === 'Variável' ? 'variavel' : 
-                                     (d.natureza || 'variavel');
+            const normalizedNatureza = normalizeNatureza(d.natureza);
 
             if (cartaoId !== 'ALL' && d.cartaoId !== cartaoId) return;
             if (categoria !== 'ALL' && d.cat !== categoria) return;
@@ -144,23 +181,23 @@ export const calcEngine = {
                     natureza: normalizedNatureza,
                     incidencia: inc
                 });
-                
-                const rateio = d.rateio || (d.dono ? { [d.dono]: 100 } : { 'meu': 100 });
+
+                const rateio = getRateio(d);
                 for (const rDono in rateio) {
                     if (!totalPorDono[rDono]) totalPorDono[rDono] = 0;
                     totalPorDono[rDono] += inc.valor * (rateio[rDono] / 100);
                 }
-                
-                const valorMeu = inc.valor * ((rateio['meu'] || 0) / 100);
 
-                totalGeral += valorMeu;
+                const meu = valorMeu(d, inc.valor);
+
+                totalGeral += meu;
                 if (d.tipo === 'Parcelado' && d.parcelas > 1) {
-                    totalParcelado += valorMeu;
+                    totalParcelado += meu;
                 }
-                if (normalizedNatureza === 'fixo_absoluto' || normalizedNatureza === 'fixo_variavel') {
-                    totalFixo += valorMeu;
+                if (isFixoNatureza(normalizedNatureza)) {
+                    totalFixo += meu;
                 } else {
-                    totalVariavel += valorMeu;
+                    totalVariavel += meu;
                 }
             }
         });
@@ -194,9 +231,29 @@ export const calcEngine = {
         return { itens, totalReceitas, totalFixo, totalVariavel };
     },
 
-    calcContasSaldos(contas, receitas, despesas, mesAtual) {
+    /**
+     * Saldo por conta e patrimônio líquido.
+     * `cartoes` (opcional) permite ignorar despesas "órfãs" (origem excluída) no cálculo de faturas.
+     */
+    calcContasSaldos(contas, receitas, despesas, mesAtual, cartoes = null) {
         let saldoTotalAcumulado = 0;
+        let somaSaldosContas = 0;
         const contasDetalhes = [];
+
+        const somarDespesa = (d, aoSomar) => {
+            const mesCompra = d.data.slice(0, 7);
+            if (mesCompra > mesAtual) return;
+            const [anoC, mesC] = mesCompra.split('-').map(Number);
+            const [anoA, mesA] = mesAtual.split('-').map(Number);
+            const diffMeses = (anoA - anoC) * 12 + (mesA - mesC);
+            const memo = new Map();
+
+            for (let i = 0; i <= diffMeses; i++) {
+                const loopMes = offsetMonth(mesCompra, i);
+                const inc = this.getIncidenciaDespesaNoMes(d, loopMes, memo);
+                if (inc && inc.ativa) aoSomar(valorMeu(d, inc.valor), i === diffMeses);
+            }
+        };
 
         contas.forEach(conta => {
             let somaEntradas = 0;
@@ -212,30 +269,16 @@ export const calcEngine = {
             let saidasMes = 0;
             despesas.forEach(d => {
                 if (d.cartaoId === conta.id) {
-                    const mesCompra = d.data.slice(0, 7);
-                    if (mesCompra <= mesAtual) {
-                        const [anoC, mesC] = mesCompra.split('-').map(Number);
-                        const [anoA, mesA] = mesAtual.split('-').map(Number);
-                        const diffMeses = (anoA - anoC) * 12 + (mesA - mesC);
-                        
-                        const rateio = d.rateio || (d.dono ? { [d.dono]: 100 } : { 'meu': 100 });
-                        const pctMeu = (rateio['meu'] || 0) / 100;
-                        
-                        for (let i = 0; i <= diffMeses; i++) {
-                            const loopMes = this.getOffsetMonth(mesCompra, i);
-                            const inc = this.getIncidenciaDespesaNoMes(d, loopMes);
-                            if (inc && inc.ativa) {
-                                const valorMeu = inc.valor * pctMeu;
-                                somaSaidas += valorMeu;
-                                if (i === diffMeses) saidasMes += valorMeu;
-                            }
-                        }
-                    }
+                    somarDespesa(d, (valor, ehMesAtual) => {
+                        somaSaidas += valor;
+                        if (ehMesAtual) saidasMes += valor;
+                    });
                 }
             });
 
             const saldoAtual = (conta.saldoInicial || 0) + somaEntradas - somaSaidas;
             saldoTotalAcumulado += saldoAtual;
+            somaSaldosContas += saldoAtual;
 
             contasDetalhes.push({
                 ...conta,
@@ -250,31 +293,18 @@ export const calcEngine = {
         let faturasAcumuladas = 0;
         despesas.forEach(d => {
             const isConta = contas.some(c => c.id === d.cartaoId);
-            if (!isConta) {
-                const mesCompra = d.data.slice(0, 7);
-                if (mesCompra <= mesAtual) {
-                    const [anoC, mesC] = mesCompra.split('-').map(Number);
-                    const [anoA, mesA] = mesAtual.split('-').map(Number);
-                    const diffMeses = (anoA - anoC) * 12 + (mesA - mesC);
-                    
-                    const rateio = d.rateio || (d.dono ? { [d.dono]: 100 } : { 'meu': 100 });
-                    const pctMeu = (rateio['meu'] || 0) / 100;
-                    
-                    for (let i = 0; i <= diffMeses; i++) {
-                        const loopMes = this.getOffsetMonth(mesCompra, i);
-                        const inc = this.getIncidenciaDespesaNoMes(d, loopMes);
-                        if (inc && inc.ativa) {
-                            faturasAcumuladas += (inc.valor * pctMeu);
-                        }
-                    }
-                }
-            }
+            if (isConta) return;
+            // Despesa órfã (cartão/conta excluído): não entra no patrimônio
+            if (cartoes && !cartoes.some(c => c.id === d.cartaoId)) return;
+            somarDespesa(d, (valor) => { faturasAcumuladas += valor; });
         });
 
         saldoTotalAcumulado -= faturasAcumuladas;
 
         return {
-            saldoTotalAcumulado,
+            saldoTotalAcumulado,      // saldo das contas menos faturas de cartão acumuladas
+            somaSaldosContas,         // dinheiro efetivamente nas contas
+            faturasAcumuladas,
             contasDetalhes
         };
     },
@@ -294,18 +324,15 @@ export const calcEngine = {
             variavel,
             pctFixo,
             pctVariavel,
-            itensFixos: res.itens.filter(i => (i.natureza || 'Variável') === 'Fixo'),
-            itensVariaveis: res.itens.filter(i => (i.natureza || 'Variável') !== 'Fixo')
+            itensFixos: res.itens.filter(i => isFixoNatureza(i.natureza)),
+            itensVariaveis: res.itens.filter(i => !isFixoNatureza(i.natureza))
         };
     },
 
     calcProjecaoFaturas(despesas, cartoes, mesAtual) {
         const meses = [];
-        const [anoA, mesA] = mesAtual.split('-').map(Number);
-
         for (let i = 0; i < 12; i++) {
-            const d = new Date(anoA, mesA - 1 + i, 1);
-            meses.push(d.toISOString().slice(0, 7));
+            meses.push(offsetMonth(mesAtual, i));
         }
 
         const labels = meses.map(m => this.formatMesNome(m));
@@ -339,12 +366,17 @@ export const calcEngine = {
         return { labels, datasets, meses };
     },
 
+    /** Gastos por categoria — considera o rateio (apenas a parte do usuário), igual aos KPIs. */
     calcGastosPorCategoria(despesas, mesReferencia) {
         const catMap = {};
         despesas.forEach(d => {
             const inc = this.getIncidenciaDespesaNoMes(d, mesReferencia);
             if (inc && inc.ativa) {
-                catMap[d.cat] = (catMap[d.cat] || 0) + inc.valor;
+                const meu = valorMeu(d, inc.valor);
+                if (meu > 0) {
+                    const cat = d.cat || 'Outros';
+                    catMap[cat] = (catMap[cat] || 0) + meu;
+                }
             }
         });
 
@@ -358,18 +390,19 @@ export const calcEngine = {
     calcInvestimentos(investimentos, config) {
         let totalInvestido = 0;
         let rendimentoMensalTotal = 0;
+        const taxaPadrao = Number.isFinite(parseFloat(config.simTaxa)) ? parseFloat(config.simTaxa) : 0.85;
 
         investimentos.forEach(inv => {
             totalInvestido += inv.valor;
-            const taxaMensal = (inv.taxa || config.simTaxa) / 100;
-            rendimentoMensalTotal += inv.valor * taxaMensal;
+            const taxa = Number.isFinite(inv.taxa) ? inv.taxa : taxaPadrao; // 0% é um valor válido
+            rendimentoMensalTotal += inv.valor * (taxa / 100);
         });
 
-        const taxaMediaPonderada = totalInvestido > 0 ? (rendimentoMensalTotal / totalInvestido) * 100 : config.simTaxa;
+        const taxaMediaPonderada = totalInvestido > 0 ? (rendimentoMensalTotal / totalInvestido) * 100 : taxaPadrao;
 
         const aporteMensal = parseFloat(config.simAporte) || 0;
         const r = taxaMediaPonderada / 100;
-        
+
         const projecaoAnos = [1, 2, 3, 4, 5];
         const projecaoValores = [];
         const projecaoLabels = projecaoAnos.map(a => `${a} Ano${a > 1 ? 's' : ''}`);
@@ -415,7 +448,7 @@ export const calcEngine = {
         const pctVR = Math.min(100, (gastoVR / beneficios.vrCarga) * 100) || 0;
 
         const diasUteis = parseInt(beneficios.diasUteis) || 22;
-        const diasPassados = parseInt(beneficios.diasPassados) || 10;
+        const diasPassados = parseInt(beneficios.diasPassados) || 0;
         const diasRestantes = Math.max(1, diasUteis - diasPassados);
 
         const recDiarioVA = saldoVA / diasRestantes;
@@ -446,63 +479,48 @@ export const calcEngine = {
     calcPrevisibilidade(stateData, simParams) {
         const curMonth = stateData.config.mesAtual;
         const simValor = parseFloat(simParams.valor) || 0;
-        const simMeses = parseInt(simParams.meses) || 1;
+        const simMeses = Math.max(1, parseInt(simParams.meses) || 1);
         const simTipo = simParams.tipo || 'despesa'; // 'despesa' ou 'receita'
-        const varEstimado = simParams.estVariavel !== undefined ? parseFloat(simParams.estVariavel) : 2500.00;
-
-        let totalReceitaAcumulada = 0;
-        let totalFixosAcumulados = 0;
-        let totalParcelasAcumuladas = 0;
-        
-        for (let i = 1; i <= simMeses; i++) {
-            const loopMonth = this.getOffsetMonth(curMonth, i);
-            
-            let recMes = 0;
-            stateData.receitas.forEach(r => {
-                const nomeLower = (r.desc || '').toLowerCase();
-                if (nomeLower.includes('va') || nomeLower.includes('vale alimentação') ||
-                    nomeLower.includes('vr') || nomeLower.includes('vale refeição')) {
-                    return;
-                }
-                if (r.fixo) recMes += r.valor;
-            });
-            
-            let fixosMes = 0;
-            let parcelasMes = 0;
-            
-            stateData.despesas.forEach(d => {
-                const rateio = d.rateio || (d.dono ? { [d.dono]: 100 } : { 'meu': 100 });
-                const pctMeu = (rateio['meu'] || 0) / 100;
-                if (pctMeu === 0) return;
-
-                const inc = this.getIncidenciaDespesaNoMes(d, loopMonth);
-                const isParcelado = d.tipo === 'Parcelado' && d.parcelas > 1;
-                const isFixo = !isParcelado && (d.natureza === 'fixo_absoluto' || d.natureza === 'fixo_variavel' || d.natureza === 'Fixo');
-                
-                if (inc && inc.ativa) {
-                    const valorMeu = inc.valor * pctMeu;
-                    if (isFixo) {
-                        fixosMes += valorMeu;
-                    } else if (d.tipo === 'Parcelado' && d.parcelas > 1) {
-                        parcelasMes += valorMeu;
-                    }
-                } else if (!inc && isFixo) {
-                    const valMeu = (d.valorParcela || d.valorTotal) * pctMeu;
-                    fixosMes += valMeu;
-                }
-            });
-            
-            totalReceitaAcumulada += recMes;
-            totalFixosAcumulados += fixosMes;
-            totalParcelasAcumuladas += parcelasMes;
-        }
+        const varEstimado = simParams.estVariavel !== undefined && !isNaN(parseFloat(simParams.estVariavel))
+            ? parseFloat(simParams.estVariavel) : 2500.00;
 
         const invRes = this.calcInvestimentos(stateData.investimentos, stateData.config);
         const rendimentoEst = invRes.rendimentoMensalTotal || 0;
-        
-        const totalReceitaEsperada = (totalReceitaAcumulada / simMeses) + rendimentoEst;
-        const gastosFixosEsperados = (totalFixosAcumulados / simMeses);
-        const parcelasAtivasEsperadas = (totalParcelasAcumuladas / simMeses);
+
+        // Receita fixa mensal esperada (exclui benefícios VA/VR)
+        let receitaFixaMensal = 0;
+        stateData.receitas.forEach(r => {
+            if (isReceitaBeneficio(r)) return;
+            if (r.fixo) receitaFixaMensal += r.valor;
+        });
+
+        // Compromissos (fixos recorrentes + parcelas) projetados para um mês
+        const compromissosDoMes = (mes) => {
+            let fixos = 0;
+            let parcelas = 0;
+            stateData.despesas.forEach(d => {
+                const inc = this.getIncidenciaDespesaNoMes(d, mes);
+                if (!inc || !inc.ativa) return;
+                const meu = valorMeu(d, inc.valor);
+                if (meu <= 0) return;
+                const isParcelado = d.tipo === 'Parcelado' && d.parcelas > 1;
+                if (isParcelado) parcelas += meu;
+                else if (isFixoNatureza(d.natureza)) fixos += meu;
+            });
+            return { fixos, parcelas };
+        };
+
+        let totalFixosAcumulados = 0;
+        let totalParcelasAcumuladas = 0;
+        for (let i = 1; i <= simMeses; i++) {
+            const c = compromissosDoMes(offsetMonth(curMonth, i));
+            totalFixosAcumulados += c.fixos;
+            totalParcelasAcumuladas += c.parcelas;
+        }
+
+        const totalReceitaEsperada = receitaFixaMensal + rendimentoEst;
+        const gastosFixosEsperados = totalFixosAcumulados / simMeses;
+        const parcelasAtivasEsperadas = totalParcelasAcumuladas / simMeses;
 
         const totalGastosBase = gastosFixosEsperados + parcelasAtivasEsperadas + varEstimado;
         const saldoLivreBase = totalReceitaEsperada - totalGastosBase;
@@ -524,8 +542,9 @@ export const calcEngine = {
         let semaforo = { status: 'SUCCESS', titulo: '🟢 Confortável & Seguro', desc: `Na média dos próximos ${simMeses} meses, sua capacidade absorve esse compromisso sem afetar o estilo de vida.` };
         if (saldoLivreSimulado < 0) {
             semaforo = { status: 'DANGER', titulo: '🔴 Alerta Vermelho: Déficit Projetado!', desc: `Atenção crítica: Na média, faltarão R$ ${Math.abs(saldoLivreSimulado).toFixed(2)} na sua conta por mês durante esse período!` };
-        } else if ((saldoLivreSimulado / totalReceitaSimulada) < 0.15) {
-            semaforo = { status: 'WARNING', titulo: '🟡 Margem Apertada / Atenção', desc: `Seu saldo livre cairá para apenas ${(saldoLivreSimulado / totalReceitaSimulada * 100).toFixed(1)}% da sua renda média.` };
+        } else if (totalReceitaSimulada <= 0 || (saldoLivreSimulado / totalReceitaSimulada) < 0.15) {
+            const pct = totalReceitaSimulada > 0 ? (saldoLivreSimulado / totalReceitaSimulada * 100).toFixed(1) : '0.0';
+            semaforo = { status: 'WARNING', titulo: '🟡 Margem Apertada / Atenção', desc: `Seu saldo livre cairá para apenas ${pct}% da sua renda média.` };
         }
 
         const projMeses = [];
@@ -533,36 +552,11 @@ export const calcEngine = {
         const projSimData = [];
 
         for (let i = 1; i <= 12; i++) {
-            const mesTarget = this.getOffsetMonth(curMonth, i);
+            const mesTarget = offsetMonth(curMonth, i);
             projMeses.push(this.formatMesNome(mesTarget));
 
-            let recMesTarget = rendimentoEst;
-            stateData.receitas.forEach(r => {
-                const nomeLower = (r.desc || '').toLowerCase();
-                if (nomeLower.includes('va') || nomeLower.includes('vr') || nomeLower.includes('vale')) return;
-                if (r.fixo) recMesTarget += r.valor;
-            });
-
-            let gastosMesTarget = varEstimado;
-            stateData.despesas.forEach(d => {
-                const rateio = d.rateio || (d.dono ? { [d.dono]: 100 } : { 'meu': 100 });
-                const pctMeu = (rateio['meu'] || 0) / 100;
-                if (pctMeu === 0) return;
-
-                const isParcelado = d.tipo === 'Parcelado' && d.parcelas > 1;
-                const isFixo = !isParcelado && (d.natureza === 'fixo_absoluto' || d.natureza === 'fixo_variavel' || d.natureza === 'Fixo');
-                const inc = this.getIncidenciaDespesaNoMes(d, mesTarget);
-                
-                if (inc && inc.ativa) {
-                    if (isFixo || (d.tipo === 'Parcelado' && d.parcelas > 1)) {
-                        gastosMesTarget += inc.valor * pctMeu;
-                    }
-                } else if (!inc && isFixo) {
-                    gastosMesTarget += (d.valorParcela || d.valorTotal) * pctMeu;
-                }
-            });
-
-            const sobraMesBase = recMesTarget - gastosMesTarget;
+            const c = compromissosDoMes(mesTarget);
+            const sobraMesBase = (receitaFixaMensal + rendimentoEst) - (varEstimado + c.fixos + c.parcelas);
             projBaseData.push(parseFloat(sobraMesBase.toFixed(2)));
 
             let sobraMesSim = sobraMesBase;
