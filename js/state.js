@@ -180,7 +180,7 @@ class StateManager {
             this.cloudReady = true;
         } catch (e) {
             this.cloudReady = false;
-            console.warn('Modo local ativo (nuvem indisponível):', e.code || e.message);
+            this.notice('Sem conexão com a nuvem no momento (' + (e.code || 'offline') + '). Exibindo cópia local deste aparelho.', 'warn');
         }
         if (migrated && this.cloudReady) this.save();
         this.notifyListeners();
