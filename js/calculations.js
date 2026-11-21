@@ -5,7 +5,7 @@
  * e Motor de Previsibilidade Futura & Simulação Orçamentária (1 a 12 Meses).
  */
 
-import { offsetMonth } from './utils.js';
+import { localMonth, offsetMonth } from './utils.js';
 
 // Natureza é guardada em formatos diferentes ('Fixo', 'Variável', 'fixo_absoluto'...). Normaliza para um só.
 export function normalizeNatureza(n) {
@@ -38,10 +38,11 @@ export function valorMeu(d, valor) {
 }
 
 export const calcEngine = {
-    getMesesLista(mesReferencia) {
+    getMesesLista() {
+        const anoAtual = localMonth().slice(0, 4);
         const lista = [];
-        for (let i = -3; i <= 12; i++) {
-            lista.push(offsetMonth(mesReferencia, i));
+        for (let m = 1; m <= 12; m++) {
+            lista.push(`${anoAtual}-${String(m).padStart(2, '0')}`);
         }
         return lista;
     },

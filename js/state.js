@@ -75,6 +75,10 @@ function normalizeData(parsed) {
     if (out.config.webhookModo !== 'revisar' && out.config.webhookModo !== 'direto') {
         out.config.webhookModo = 'direto';
     }
+    const anoAtual = localMonth().slice(0, 4);
+    if (typeof out.config.mesAtual !== 'string' || !out.config.mesAtual.startsWith(`${anoAtual}-`)) {
+        out.config.mesAtual = localMonth();
+    }
     ARRAY_KEYS.forEach(k => {
         out[k] = Array.isArray(out[k]) ? out[k].filter(item => item && typeof item === 'object') : [];
     });
