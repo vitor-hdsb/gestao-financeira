@@ -261,8 +261,8 @@ export function parseBankNotification(input = {}) {
     if (!descricao && rawText) {
         // Remove trechos de data e hora ("em 21/11/26", "às 13:45") para nunca confundir a data com o nome da loja
         const textWithoutDateTime = rawText
-            .replace(/,?\s*\bem\s+\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/gi, '')
-            .replace(/,?\s*\b[àa]s\s+\d{1,2}[h:]\d{2}(?::\d{2})?\b/gi, '');
+            .replace(/,?\s*\bem\s+\d{1,2}\/\d{1,2}(?:\/\d{2,4})?/gi, '')
+            .replace(/,?\s*[àa]s\s+\d{1,2}[h:]\d{2}(?::\d{2})?/gi, '');
 
         const patterns = [
             // "Compra de R$ 48,90 APROVADA em IFOOD *IFOOD para o cartão..."
