@@ -168,7 +168,45 @@ async function runTests() {
     assert.equal(n5.descricao, 'DROGASIL');
     assert.equal(n5.categoria, 'Saúde');
     assert.equal(n5.bankHint, 'Nubank');
-    console.log('✓ notificationParser.js (iPhone Sync) passou em todos os testes');
+
+    // Teste com variáveis nativas do gatilho "Quando eu receber uma notificação do app" no iOS
+    const n6 = parseBankNotification({
+        titulo: 'Compra no crédito aprovada',
+        subtitulo: 'Cartão Virtual',
+        corpo: 'Compra de R$ 450,00 em 3x aprovada em MERCADO LIVRE para o cartão virtual com final 9876.',
+        app: 'C6 Bank',
+        data: '21/11/2026 12:48'
+    });
+    assert.equal(n6.entryType, 'despesa');
+    assert.equal(n6.paymentChannel, 'cartao');
+    assert.equal(n6.valorTotal, 450);
+    assert.equal(n6.valorParcela, 150);
+    assert.equal(n6.parcelas, 3);
+    assert.equal(n6.bankHint, 'C6');
+    assert.equal(n6.cardLast4, '9876');
+    assert.equal(n6.descricao, 'MERCADO LIVRE');
+    assert.equal(n6.ignorado, false);
+
+    const n7 = parseBankNotification({
+        titulo: 'Transferência enviada',
+        subtitulo: 'Pix',
+        corpo: 'Você enviou uma transferência Pix de R$ 75,00 para Padaria Central.',
+        app: 'Nubank',
+        destinatarios: 'Padaria Central'
+    });
+    assert.equal(n7.entryType, 'despesa');
+    assert.equal(n7.paymentChannel, 'conta');
+    assert.equal(n7.valorTotal, 75);
+    assert.equal(n7.bankHint, 'Nubank');
+    assert.equal(n7.categoria, 'Alimentação');
+
+    const n8 = parseBankNotification({
+        titulo: 'Oferta especial',
+        corpo: 'Você tem um empréstimo pré-aprovado de R$ 15.000,00 disponível.',
+        app: 'Nubank'
+    });
+    assert.equal(n8.ignorado, true);
+    console.log('✓ notificationParser.js (iPhone Sync + Notificações Nativas iOS) passou em todos os testes');
 
     console.log('=== TODOS OS TESTES PASSARAM COM SUCESSO! ===');
 }

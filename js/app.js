@@ -1354,7 +1354,7 @@ class NexusApp {
     // INTEGRAÇÃO DIRETA IPHONE (APPLE PAY & NOTIFICAÇÕES VIA WEBHOOK)
     // =========================================================================
 
-    getIphoneWebhookUrl(includeTextParam = true) {
+    getIphoneWebhookUrl(includeTextParam = false) {
         const origin = typeof window !== 'undefined' ? window.location.origin : 'https://gestao-financeira-eta-one.vercel.app';
         const uid = state.userId || 'SEU_UID';
         const token = state.data.config.webhookToken || '';

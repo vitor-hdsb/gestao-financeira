@@ -345,6 +345,27 @@ class StateManager {
 
         const valorFmt = valorTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
         const summary = `${descricao} (${valorFmt})`;
+        const nowMs = Date.now();
+
+        // Deduplicação inteligente (janela de 3 minutos):
+        // Se você pagar por aproximação (Apple Pay) e 2 segundos depois chegar a notificação do app do banco
+        // para a mesma compra, evita duplicar e apenas enriquece as parcelas/origem se necessário.
+        if (entryType === 'despesa') {
+            const recentDup = this.data.despesas.find(d =>
+                d.origem === 'iphone' &&
+                d.data === data &&
+                Math.abs((parseFloat(d.valorTotal) || 0) - valorTotal) < 0.01 &&
+                d.createdAtMs && (nowMs - d.createdAtMs) < 180000
+            );
+            if (recentDup) {
+                if (parcelas > 1 && (!recentDup.parcelas || recentDup.parcelas === 1)) {
+                    recentDup.parcelas = parcelas;
+                    recentDup.valorParcela = valorParcela;
+                    recentDup.tipo = 'Parcelado';
+                }
+                return { mode: 'duplicado_ignorado', summary };
+            }
+        }
 
         if (this.data.config.webhookModo === 'revisar') {
             if (!Array.isArray(this.data.webhookPendentes)) this.data.webhookPendentes = [];
@@ -419,7 +440,8 @@ class StateManager {
                 quitada: false,
                 mesQuitacao: null,
                 valoresMensais: {},
-                origem: 'iphone'
+                origem: 'iphone',
+                createdAtMs: Date.now()
             });
         }
     }

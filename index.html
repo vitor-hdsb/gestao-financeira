@@ -936,17 +936,23 @@
                 </p>
 
                 <div style="margin-bottom:12px; padding:12px; border-radius:10px; background:rgba(0,0,0,0.35);">
-                    <strong style="font-size:13px; color:#38bdf8;">Modo 1 (Mais Prático) — 2 Toques Atrás do iPhone (Lê qualquer Notificação do Nubank/C6 ou Comprovante Pix)</strong>
+                    <strong style="font-size:13px; color:#38bdf8;">Modo 1 (100% Automático — Pix, Cartão Virtual e Crédito) — Gatilho "Notificação do App"</strong>
                     <ol style="font-size:12px; color:var(--text-secondary); margin:8px 0 0 18px; line-height:1.65;">
-                        <li>Abra o app <strong>Atalhos</strong> no iPhone &rarr; aba <strong>Atalhos</strong> (canto inferior esquerdo) &rarr; toque em <strong>+</strong> no topo.</li>
-                        <li>Adicione estas 3 ações na busca:
+                        <li>Na aba <strong>Automação</strong> do app Atalhos &rarr; <strong>+</strong> &rarr; escolha o gatilho de <strong>Notificação de App</strong> e marque seus bancos (<strong>Nubank</strong>, <strong>C6 Bank</strong>, etc.).</li>
+                        <li>Adicione a ação <strong>Obter Conteúdo do URL</strong>:
                             <ul style="margin:4px 0 4px 16px;">
-                                <li>1ª ação: <strong>Capturar Tela</strong></li>
-                                <li>2ª ação: <strong>Extrair Texto da Imagem</strong></li>
-                                <li>3ª ação: <strong>Obter Conteúdo de URL</strong> &rarr; toque no campo da URL, <strong>cole a sua URL copiada acima</strong> e, logo depois do <code>&amp;text=</code>, selecione a variável <strong>Texto da Imagem</strong>.</li>
+                                <li><strong>URL:</strong> sua URL do Webhook (sem o <code>&amp;text=</code> no final, igual você usou na Carteira).</li>
+                                <li><strong>Método:</strong> <code>POST</code> | <strong>Pedir Corpo:</strong> <code>JSON</code></li>
+                                <li>Adicione os campos abaixo ligando às variáveis da Notificação:
+                                    <br><code>app</code> = <em>App</em>
+                                    <br><code>titulo</code> = <em>Título</em>
+                                    <br><code>subtitulo</code> = <em>Subtítulo</em>
+                                    <br><code>corpo</code> = <em>Corpo</em>
+                                    <br><code>data</code> = <em>Data</em>
+                                    <br><em>(Opcionais: <code>remetente</code> = Remetente, <code>destinatarios</code> = Destinatários)</em>
+                                </li>
                             </ul>
                         </li>
-                        <li>Ative os 2 toques atrás do iPhone: vá em <strong>Ajustes &rarr; Acessibilidade &rarr; Toque &rarr; Tocar Atrás &rarr; Toque Duplo</strong> e marque esse atalho!</li>
                     </ol>
                 </div>
 

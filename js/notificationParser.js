@@ -1,7 +1,7 @@
 /**
  * NEXUS FINANCE | IPHONE & BANK NOTIFICATION PARSER (notificationParser.js)
- * Interpreta notificações de bancos brasileiros (Nubank, C6, Itaú, Inter, Santander, Bradesco, BB),
- * textos extraídos por OCR (Atalhos do iOS) e gatilhos da Carteira (Apple Pay / Wallet).
+ * Interpreta notificações nativas do iOS (titulo, subtitulo, corpo, app, data, remetente, destinatarios, nome),
+ * textos extraídos por OCR e gatilhos da Carteira (Apple Pay / Wallet).
  */
 
 const CATEGORY_RULES = [
@@ -46,6 +46,9 @@ const BANK_PATTERNS = [
     { name: 'Caixa', re: /\b(caixa\s*economica|\bcaixa\b)\b/i }
 ];
 
+// Notificações promocionais ou meramente informativas que trazem "R$" mas NÃO são uma transação nova
+const NON_TRANSACTION_PATTERNS = /\b(empr[ée]stimo\s+dispon[íi]vel|empr[ée]stimo\s+pr[ée]-aprovado|cr[ée]dito\s+pr[ée]-aprovado|limite\s+dispon[íi]vel\s+[ée]\s+de|aumente\s+seu\s+limite|sua\s+fatura\s+fechou|fatura\s+fechada|sua\s+fatura\s+vence|fatura\s+dispon[íi]vel|simule\s+agora|invista\s+a\s+partir\s+de|c[óo]digo\s+de\s+verfica[çc][ãa]o|c[óo]digo\s+de\s+acesso)\b/i;
+
 export function brTodayISO() {
     try {
         const parts = new Intl.DateTimeFormat('en-CA', {
@@ -67,7 +70,6 @@ export function parseCurrencyNumber(raw) {
     if (typeof raw === 'number') return Number.isFinite(raw) ? Math.abs(raw) : 0;
     if (!raw) return 0;
     let s = String(raw).trim();
-    // Extrai o primeiro número monetário se vier com texto ao redor (ex.: "R$ 1.234,56" ou "$45.90")
     const m = s.match(/(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,3}(?:,\d{3})+\.\d{1,2}|\d+[.,]\d{1,2}|\d+)/);
     if (!m) return 0;
     s = m[1];
@@ -107,9 +109,6 @@ export function detectBankHint(text) {
     return null;
 }
 
-/**
- * Limpa ruídos comuns de OCR da barra de status do iPhone (horário, 5G, bateria, etc.)
- */
 function cleanOcrText(rawText) {
     return String(rawText || '')
         .replace(/\r/g, '\n')
@@ -128,25 +127,71 @@ function cleanOcrText(rawText) {
 }
 
 /**
- * Recebe um payload flexível (JSON do Atalhos do iOS, Apple Pay ou texto bruto de notificação/OCR)
- * e devolve uma transação padronizada para o Nexus Finance.
+ * Busca um campo no payload aceitando variações com/sem acento e maiúsculas/minúsculas.
+ */
+function pickField(obj, keys) {
+    if (!obj || typeof obj !== 'object') return '';
+    for (const k of keys) {
+        if (obj[k] !== undefined && obj[k] !== null && String(obj[k]).trim() !== '') {
+            return String(obj[k]).trim();
+        }
+    }
+    // Busca case-insensitive e sem acento
+    const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+    const targetSet = new Set(keys.map(norm));
+    for (const [actualKey, val] of Object.entries(obj)) {
+        if (val !== undefined && val !== null && String(val).trim() !== '' && targetSet.has(norm(actualKey))) {
+            return String(val).trim();
+        }
+    }
+    return '';
+}
+
+/**
+ * Recebe um payload flexível:
+ * - Notificação nativa do iOS: { titulo, subtitulo, corpo, app, data, remetente, destinatarios, conteudo, nome }
+ * - Gatilho Carteira (Apple Pay): { merchant, amount, card }
+ * - Texto livre / OCR / Voz: { text }
  */
 export function parseBankNotification(input = {}) {
     const payload = typeof input === 'string' ? { text: input } : (input || {});
+
+    // Variáveis nativas do gatilho de Notificação do iOS
+    const notifTitle = pickField(payload, ['titulo', 'título', 'title']);
+    const notifSubtitle = pickField(payload, ['subtitulo', 'subtítulo', 'subtitle']);
+    const notifBody = pickField(payload, ['corpo', 'body', 'conteudo', 'conteúdo', 'conteudoAssociado', 'associatedContent']);
+    const notifApp = pickField(payload, ['app', 'aplicativo', 'application']);
+    const notifSender = pickField(payload, ['remetente', 'sender']);
+    const notifRecipients = pickField(payload, ['destinatarios', 'destinatários', 'destinatario', 'recipients']);
+    const notifName = pickField(payload, ['nome', 'name']);
+
+    const explicitText = pickField(payload, ['text', 'texto', 'mensagem', 'message', 'raw']);
+
+    // Texto consolidado da notificação (Título + Subtítulo + Corpo + Texto explícito)
     const rawText = cleanOcrText(
-        payload.text || payload.texto || payload.mensagem || payload.message || payload.body || payload.raw || ''
+        [notifTitle, notifSubtitle, notifBody, explicitText].filter(Boolean).join('. ')
     );
+
+    const isNonTransaction = NON_TRANSACTION_PATTERNS.test(rawText);
+
+    const cardField = pickField(payload, ['card', 'cartao', 'cartão', 'banco', 'bank', 'pass']);
+    const merchantField = pickField(payload, ['merchant', 'estabelecimento', 'descricao', 'descrição', 'description']);
+
     const combinedContext = [
+        notifApp,
+        cardField,
         rawText,
-        payload.card || payload.cartao || payload.banco || payload.bank || payload.pass || '',
-        payload.merchant || payload.estabelecimento || payload.descricao || payload.description || ''
-    ].join(' ').trim();
+        merchantField,
+        notifName
+    ].filter(Boolean).join(' ').trim();
 
     // 1. Identificar Tipo (Receita vs Despesa) e Canal (Cartão de Crédito vs Conta Corrente/Pix/Débito)
     let entryType = 'despesa';
     let paymentChannel = 'cartao'; // 'cartao' ou 'conta'
 
-    const explicitType = String(payload.type || payload.tipo || '').toLowerCase().trim();
+    const explicitType = pickField(payload, ['type', 'tipo']).toLowerCase();
+    const headerSignal = `${notifTitle} ${notifSubtitle}`.toLowerCase();
+
     if (explicitType === 'receita' || explicitType === 'entrada' || explicitType === 'income') {
         entryType = 'receita';
         paymentChannel = 'conta';
@@ -156,26 +201,32 @@ export function parseBankNotification(input = {}) {
     } else if (explicitType === 'cartao' || explicitType === 'cartão' || explicitType === 'credito' || explicitType === 'crédito') {
         entryType = 'despesa';
         paymentChannel = 'cartao';
-    } else if (rawText) {
-        if (/\b(pix\s+recebido|recebeu\s+um\s+pix|transfer[êe]ncia\s+recebida|valor\s+recebido|dep[óo]sito\s+recebido|pagamento\s+recebido|voc[êe]\s+recebeu|estorno|reembolso)\b/i.test(rawText)) {
+    } else {
+        // Classificação inteligente pelo Título, Subtítulo e Corpo da Notificação
+        const checkText = `${headerSignal} ${rawText}`;
+        if (/\b(pix\s+recebido|recebeu\s+um\s+pix|transfer[êe]ncia\s+recebida|voc[êe]\s+recebeu|valor\s+recebido|dep[óo]sito\s+recebido|pagamento\s+recebido|estorno\s+de|reembolso)\b/i.test(checkText)) {
             entryType = 'receita';
             paymentChannel = 'conta';
-        } else if (/\b(pix\s+enviado|transfer[êe]ncia\s+pix|enviou\s+um\s+pix|voc[êe]\s+enviou|no\s+d[ée]bito|compra\s+no\s+d[ée]bito|d[ée]bito\s+aprovad[ao]|boleto\s+pago|pagamento\s+de\s+boleto|pagamento\s+efetuado)\b/i.test(rawText)) {
+        } else if (/\b(pix\s+enviado|transfer[êe]ncia\s+pix|transfer[êe]ncia\s+enviada|enviou\s+um\s+pix|voc[êe]\s+enviou|realizou\s+um\s+pix|pix\s+realizado|compra\s+no\s+d[ée]bito|no\s+d[ée]bito|d[ée]bito\s+aprovad[ao]|boleto\s+pago|pagamento\s+de\s+boleto|pagamento\s+efetuado|d[ée]bito\s+autom[áa]tico)\b/i.test(checkText)) {
             entryType = 'despesa';
             paymentChannel = 'conta';
+        } else if (/\b(cr[ée]dito|cart[ãa]o|virtual|fatura|parcela|aproxima[çc][ãa]o|apple\s*pay)\b/i.test(checkText)) {
+            entryType = 'despesa';
+            paymentChannel = 'cartao';
         }
     }
 
     // 2. Identificar Valor e Parcelas
-    let parcelas = parseInt(payload.installments || payload.parcelas, 10) || 1;
+    let parcelas = parseInt(pickField(payload, ['installments', 'parcelas']), 10) || 1;
     let valorTotal = parseCurrencyNumber(payload.amount ?? payload.valor ?? payload.value);
     let valorParcela = valorTotal;
 
     if (rawText) {
-        // Caso A: "3x de R$ 50,00"
-        const mParcelaValor = rawText.match(/(\d{1,2})\s*x\s*de\s*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{1,2})?)/i);
-        // Caso B: "R$ 300,00 em 3x" ou "parcelado em 3x"
-        const mEmParcelas = rawText.match(/(?:em|parcelado\s+em)\s+(\d{1,2})\s*x\b/i);
+        // Caso A: "3x de R$ 50,00" ou "em 3x de 50,00"
+        const mParcelaValor = rawText.match(/(\d{1,2})\s*x\s*de\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{1,2})?)/i);
+        // Caso B: "R$ 300,00 em 3x" ou "parcelado em 3x" ou "3 parcelas"
+        const mEmParcelas = rawText.match(/(?:em|parcelado\s+em)\s+(\d{1,2})\s*(?:x|parcelas?)\b/i)
+            || rawText.match(/\b(\d{1,2})\s*x\s+(?:sem\s+juros|no\s+cart[ãa]o|no\s+cr[ée]dito)\b/i);
 
         if (mParcelaValor) {
             parcelas = Math.max(1, parseInt(mParcelaValor[1], 10));
@@ -187,7 +238,6 @@ export function parseBankNotification(input = {}) {
                 if (p >= 1 && p <= 36) parcelas = p;
             }
             if (valorTotal <= 0) {
-                // Normaliza fala da Siri como "48 e 90" -> "48,90"
                 const normalizedSpeech = rawText.replace(/\b(\d{1,4})\s+e\s+(\d{2})\b/gi, '$1,$2');
                 const mBrl = normalizedSpeech.match(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+(?:[.,]\d{1,2})?)/i)
                     || normalizedSpeech.match(/BRL\s*(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+(?:[.,]\d{1,2})?)/i)
@@ -205,19 +255,17 @@ export function parseBankNotification(input = {}) {
         valorParcela = parseFloat((valorTotal / parcelas).toFixed(2));
     }
 
-    // 3. Identificar Estabelecimento / Descrição
-    let descricao = String(
-        payload.merchant || payload.estabelecimento || payload.descricao || payload.description || payload.name || ''
-    ).trim();
+    // 3. Identificar Estabelecimento / Destinatário / Remetente
+    let descricao = merchantField;
 
     if (!descricao && rawText) {
         const patterns = [
             // "Compra de R$ 48,90 APROVADA em IFOOD *IFOOD para o cartão..."
-            /(?:aprovad[ao]\s+em|compra\s+em|estabelecimento\s*:?)\s+([^\.\n]+?)(?:\s+para\s+o\s+cart[ãa]o|\s+no\s+cart[ãa]o|\s+com\s+o?\s*cart[ãa]o|\s+final\s+\d{4}|\s+em\s+\d{1,2}\s*x|\s+em\s+\d{2}\/\d{2}|\s+valor|\s*\.\s*|$)/i,
+            /(?:aprovad[ao]\s+em|compra\s+em|estabelecimento\s*:?)\s+([^\.\n]+?)(?:\s+para\s+o\s+cart[ãa]o|\s+no\s+cart[ãa]o|\s+com\s+o?\s*cart[ãa]o|\s+cart[ãa]o\s+virtual|\s+final\s+\d{4}|\s+em\s+\d{1,2}\s*x|\s+em\s+\d{2}\/\d{2}|\s+[àa]s\s+\d{1,2}:\d{2}|\s+valor|\s*\.\s*|$)/i,
             // "Compra aprovada no seu cartão ... R$ 48,90 em UBER *TRIP"
-            /R\$\s*[\d.,]+\s+(?:aprovad[ao]\s+)?(?:em|no|na)\s+([^\.\n]+?)(?:\s+para\s+o\s+cart[ãa]o|\s+no\s+cart[ãa]o|\s+final\s+\d{4}|\s+em\s+\d{1,2}\s*x|\s+em\s+\d{2}\/\d{2}|\s*\.\s*|$)/i,
+            /R\$\s*[\d.,]+(?:\s+em\s+\d{1,2}\s*x)?\s+(?:aprovad[ao]\s+)?(?:em|no|na)\s+([^\.\n]+?)(?:\s+para\s+o\s+cart[ãa]o|\s+no\s+cart[ãa]o|\s+cart[ãa]o\s+virtual|\s+final\s+\d{4}|\s+em\s+\d{1,2}\s*x|\s+em\s+\d{2}\/\d{2}|\s+[àa]s\s+\d{1,2}:\d{2}|\s*\.\s*|$)/i,
             // "Pix enviado de R$ 80,00 para João Silva" / "Você recebeu um Pix de R$ 200,00 de Maria"
-            /(?:pix\s+(?:enviado|recebido).*?(?:para|de)|transfer[êe]ncia.*?(?:para|de)|voc[êe]\s+(?:enviou|recebeu).*?(?:para|de))\s+([A-ZÀ-Úa-zà-ú0-9\s\.\*\/\-]{2,45}?)(?:\s+no\s+valor|\s+de\s+R\$|\s+em\s+\d{2}\/\d{2}|\.|$)/i
+            /(?:pix\s+(?:enviado|recebido|realizado).*?(?:para|de)|transfer[êe]ncia.*?(?:para|de)|voc[êe]\s+(?:enviou|recebeu|transferiu).*?(?:para|de)|pagamento\s+para)\s+([A-ZÀ-Úa-zà-ú0-9\s\.\*\/\-]{2,50}?)(?:\s+no\s+valor|\s+de\s+R\$|\s+em\s+\d{2}\/\d{2}|\s+[àa]s\s+\d{1,2}:\d{2}|\.|$)/i
         ];
 
         for (const re of patterns) {
@@ -228,14 +276,24 @@ export function parseBankNotification(input = {}) {
             }
         }
 
+        // Se a notificação trouxe remetente/destinatário explícito (ex.: Pix)
         if (!descricao) {
-            // Limpa frases padrões de bancos e valores monetários e usa o restante como descrição
-            descricao = rawText
+            if (entryType === 'receita' && notifSender) {
+                descricao = `Pix - ${notifSender}`;
+            } else if (paymentChannel === 'conta' && notifRecipients) {
+                descricao = `Pix - ${notifRecipients}`;
+            }
+        }
+
+        if (!descricao) {
+            // Usa o corpo limpo sem jargões bancários
+            const sourceForDesc = notifBody || rawText;
+            descricao = sourceForDesc
                 .replace(/\b(\d{1,4})\s+e\s+(\d{2})\b/gi, '')
                 .replace(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+(?:[.,]\d{1,2})?)/gi, '')
                 .replace(/\b(\d+(?:[.,]\d{1,2})?)\s*(?:reais|real)\b/gi, '')
                 .replace(/\b(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+,\d{1,2})\b/g, '')
-                .replace(/\b(compra\s+aprovada|compra\s+no\s+cr[ée]dito|compra\s+no\s+d[ée]bito|aprovada|no\s+seu\s+cart[ãa]o|para\s+o\s+cart[ãa]o|no\s+cart[ãa]o|com\s+final\s+\d{4}|final\s+\d{4}|em\s+\d{1,2}x|no\s+nubank|no\s+c6|no\s+ita[úu]|no\s+inter)\b/gi, '')
+                .replace(/\b(compra\s+aprovada|compra\s+no\s+cr[ée]dito|compra\s+no\s+d[ée]bito|aprovada|no\s+seu\s+cart[ãa]o|para\s+o\s+cart[ãa]o|no\s+cart[ãa]o|cart[ãa]o\s+virtual|com\s+final\s+\d{4}|final\s+\d{4}|em\s+\d{1,2}x|no\s+nubank|no\s+c6|no\s+ita[úu]|no\s+inter)\b/gi, '')
                 .replace(/\s+/g, ' ')
                 .replace(/^[\s\-:,.;]+|[\s\-:,.;]+$/g, '')
                 .trim();
@@ -243,33 +301,33 @@ export function parseBankNotification(input = {}) {
     }
 
     if (!descricao) {
-        descricao = entryType === 'receita' ? 'Receita via iPhone' : (paymentChannel === 'conta' ? 'Pix / Débito via iPhone' : 'Compra via iPhone');
+        descricao = entryType === 'receita' ? 'Pix / Entrada via iPhone' : (paymentChannel === 'conta' ? 'Pix / Débito via iPhone' : 'Compra via iPhone');
     }
     if (descricao.length > 70) {
         descricao = descricao.slice(0, 70).trim();
     }
 
-    // 4. Identificar Banco / Cartão (nome ou final 4 dígitos)
-    const bankHint = detectBankHint(combinedContext);
+    // 4. Identificar Banco / Cartão (prioriza o campo `app` da notificação do iOS!)
+    const bankHint = detectBankHint(notifApp) || detectBankHint(cardField) || detectBankHint(combinedContext);
     const mLast4 = combinedContext.match(/(?:final|\*{2,4})\s*(\d{4})\b/i);
     const cardLast4 = mLast4 ? mLast4[1] : null;
-    const cardLabel = String(payload.card || payload.cartao || payload.banco || payload.pass || bankHint || '').trim() || null;
+    const cardLabel = cardField || notifApp || bankHint || null;
 
     // 5. Data (YYYY-MM-DD)
     let data = brTodayISO();
-    const rawDate = payload.date || payload.data;
+    const rawDate = pickField(payload, ['date', 'data']);
     if (rawDate) {
-        const s = String(rawDate).trim();
-        if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-            data = s.slice(0, 10);
-        } else if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) {
-            const [d, m, y] = s.split('/');
-            data = `${y}-${m}-${d}`;
+        const mIso = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        const mBr = rawDate.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+        if (mIso) {
+            data = `${mIso[1]}-${mIso[2]}-${mIso[3]}`;
+        } else if (mBr) {
+            data = `${mBr[3]}-${mBr[2]}-${mBr[1]}`;
         }
     }
 
     // 6. Categoria sugerida
-    const categoria = payload.category || payload.categoria || inferCategory(`${descricao} ${rawText}`, entryType);
+    const categoria = pickField(payload, ['category', 'categoria']) || inferCategory(`${descricao} ${rawText}`, entryType);
 
     return {
         entryType,          // 'despesa' | 'receita'
@@ -285,6 +343,7 @@ export function parseBankNotification(input = {}) {
         bankHint,
         cardLast4,
         cardLabel,
-        rawText: rawText || descricao
+        rawText: rawText || descricao,
+        ignorado: isNonTransaction
     };
 }

@@ -57,6 +57,14 @@ export default async function handler(req, res) {
 
         const parsed = parseBankNotification(payload);
 
+        if (parsed.ignorado) {
+            return res.status(200).json({
+                ok: true,
+                ignorado: true,
+                mensagem: 'ℹ️ Notificação informativa/promocional ignorada automaticamente.'
+            });
+        }
+
         if (!parsed.valorTotal || parsed.valorTotal <= 0) {
             return res.status(400).json({
                 ok: false,
