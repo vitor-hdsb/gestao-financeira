@@ -1411,6 +1411,24 @@ class NexusApp {
             contaSelect.value = state.data.config.webhookContaPadrao || '';
         }
 
+        // Renderiza mapeamento de finais (4 dígitos) e apelidos de cada cartão
+        const aliasesContainer = document.getElementById('iphone-card-aliases-list');
+        if (aliasesContainer) {
+            if (state.data.cartoes.length === 0) {
+                aliasesContainer.innerHTML = `<div style="font-size:12px; color:var(--text-muted);">Nenhum cartão cadastrado ainda (o sistema criará automaticamente na primeira compra ou você pode criar em "+ Novo Cartão").</div>`;
+            } else {
+                aliasesContainer.innerHTML = state.data.cartoes.map(c => `
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <span style="min-width:160px; font-size:12px; font-weight:600;">💳 ${escapeHtml(c.nome)}</span>
+                        <input type="text" class="form-input" style="font-size:12px; padding:6px 10px;"
+                            placeholder="Ex: 1234, 5678, Carbon (separe por vírgula)"
+                            value="${escapeHtml(c.apelidos || '')}"
+                            onchange="app.saveCardAliases('${escapeHtml(c.id)}', this.value)">
+                    </div>
+                `).join('');
+            }
+        }
+
         // Renderiza lista de pendentes (se houver)
         const pendingSection = document.getElementById('iphone-pending-section');
         const pendingList = document.getElementById('iphone-pending-list');
@@ -1480,6 +1498,11 @@ class NexusApp {
             webhookCartaoPadrao: cartao,
             webhookContaPadrao: conta
         });
+    }
+
+    saveCardAliases(cardId, aliasesStr) {
+        state.updateCartao(cardId, { apelidos: String(aliasesStr || '').trim() });
+        state.notice('✅ Finais/apelidos do cartão salvos!', 'info');
     }
 
     async testarWebhookIphone() {

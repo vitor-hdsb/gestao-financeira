@@ -913,6 +913,15 @@
                         <select id="iphone-webhook-conta" class="form-select" onchange="app.saveIphoneWebhookPrefs()"></select>
                     </div>
                 </div>
+
+                <!-- MAPEAMENTO DE FINAIS DE CARTÃO E APELIDOS -->
+                <div style="margin-top:14px; padding-top:14px; border-top:1px solid rgba(255,255,255,0.08);">
+                    <strong style="font-size:13px; display:block; margin-bottom:4px;">💳 Finais de Cartão (Físico, Virtual e Apple Pay) &amp; Apelidos</strong>
+                    <span style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:10px;">
+                        O sistema já reconhece sinônimos automaticamente (ex.: <em>"C6 Carbon" / "C6 Bank" &rarr; C6</em>, <em>"Ultravioleta" / "Nu" &rarr; Nubank</em>). Se quiser garantir 100% mesmo quando o Apple Pay ou a notificação mandar apenas os <strong>4 últimos dígitos</strong> (ex.: <code>1234, 5678</code>), digite-os abaixo ao lado de cada cartão:
+                    </span>
+                    <div id="iphone-card-aliases-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+                </div>
             </div>
 
             <!-- 2. SIMULADOR / TESTE INSTANTÂNEO -->

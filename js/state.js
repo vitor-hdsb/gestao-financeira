@@ -274,25 +274,91 @@ class StateManager {
 
     /**
      * Encontra (ou cria, se necessário) o Cartão ou Conta correspondente ao lançamento vindo do iPhone.
+     * Suporta:
+     * 1) Últimos 4 dígitos do cartão físico, virtual ou Apple Pay (em `c.apelidos` ou `c.nome`)
+     * 2) Apelidos customizados configurados no cartão/conta (`c.apelidos`, ex: "1234, 5678, Carbon")
+     * 3) Famílias de sinônimos de bancos (ex: "C6 Carbon", "C6 Bank" <-> "C6"; "Ultravioleta", "Roxinho", "Nu" <-> "Nubank")
      */
     resolveWebhookOrigin(tx) {
-        const hint = String(tx.bankHint || tx.cardLabel || '').toLowerCase().trim();
+        const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+        const rawHint = norm(tx.bankHint);
+        const rawLabel = norm(tx.cardLabel);
         const last4 = String(tx.cardLast4 || '').trim();
         const isConta = tx.entryType === 'receita' || tx.paymentChannel === 'conta';
 
-        if (isConta) {
-            if (hint) {
-                const match = this.data.contas.find(c =>
-                    String(c.nome || '').toLowerCase().includes(hint) ||
-                    String(c.banco || '').toLowerCase().includes(hint)
-                );
-                if (match) return match.id;
+        const BANK_FAMILIES = [
+            ['nubank', 'nu', 'roxinho', 'ultravioleta', 'nupagamentos'],
+            ['c6', 'c6bank', 'carbon', 'c6carbon'],
+            ['itau', 'itaucard', 'personnalite', 'uniclass', 'iti'],
+            ['inter', 'bancointer'],
+            ['santander', 'sx', 'unique', 'aadvantage'],
+            ['bradesco', 'bradescard', 'next'],
+            ['bb', 'bancodobrasil', 'ourocard', 'brasil'],
+            ['xp', 'xpinvestimentos'],
+            ['btg', 'btgpactual'],
+            ['mercadopago'],
+            ['picpay'],
+            ['caixa', 'cef']
+        ];
+
+        // Descobre todos os termos equivalentes ao banco/cartão recebido do iPhone
+        const searchTokens = new Set();
+        [rawHint, rawLabel].filter(Boolean).forEach(str => {
+            searchTokens.add(str);
+            str.split(/[\s\-_,.;/()•*]+/).filter(w => w.length >= 2 && !['cartao', 'card', 'banco', 'bank', 'credito', 'debito', 'mastercard', 'visa', 'elo', 'final'].includes(w))
+                .forEach(w => searchTokens.add(w));
+        });
+        for (const fam of BANK_FAMILIES) {
+            if (fam.some(term => searchTokens.has(term) || rawHint.includes(term) || rawLabel.includes(term))) {
+                fam.forEach(term => searchTokens.add(term));
             }
+        }
+
+        const itemMatches = (item) => {
+            const haystack = norm([item.nome, item.banco, item.apelidos].filter(Boolean).join(' '));
+            const aliasList = norm(item.apelidos || '').split(/[\s,;]+/).filter(Boolean);
+
+            // 1º: Bate pelos 4 últimos dígitos (físico, virtual ou Apple Pay)?
+            if (last4 && (aliasList.includes(last4) || haystack.includes(last4))) {
+                return 3; // prioridade máxima
+            }
+            // 2º: Bate com algum apelido explícito cadastrado pelo usuário?
+            for (const al of aliasList) {
+                if (al.length >= 2 && (searchTokens.has(al) || rawLabel.includes(al) || rawHint.includes(al))) {
+                    return 2;
+                }
+            }
+            // 3º: Bate pelo nome do banco ou família de sinônimos?
+            const words = haystack.split(/[\s\-_,.;/()]+/).filter(Boolean);
+            for (const tok of searchTokens) {
+                if (words.includes(tok) || (tok.length >= 3 && haystack.includes(tok))) {
+                    return 1;
+                }
+            }
+            return 0;
+        };
+
+        const pickBest = (list) => {
+            let best = null;
+            let bestScore = 0;
+            for (const item of list) {
+                const score = itemMatches(item);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = item;
+                }
+            }
+            return best;
+        };
+
+        if (isConta) {
+            const matchedConta = pickBest(this.data.contas);
+            if (matchedConta) return matchedConta.id;
+
             const padrao = this.data.config.webhookContaPadrao;
             if (padrao && this.data.contas.some(c => c.id === padrao)) return padrao;
             if (this.data.contas.length > 0) return this.data.contas[0].id;
 
-            // Se o usuário ainda não tiver nenhuma conta cadastrada, cria uma automaticamente
             const bankName = tx.bankHint || 'Principal';
             return this.addConta({
                 nome: `Conta ${bankName}`,
@@ -301,19 +367,13 @@ class StateManager {
                 cor: bankName === 'Nubank' ? 'purple' : (bankName === 'C6' ? 'black' : 'blue')
             });
         } else {
-            if (last4) {
-                const match4 = this.data.cartoes.find(c => String(c.nome || '').includes(last4));
-                if (match4) return match4.id;
-            }
-            if (hint) {
-                const match = this.data.cartoes.find(c => String(c.nome || '').toLowerCase().includes(hint));
-                if (match) return match.id;
-            }
+            const matchedCard = pickBest(this.data.cartoes);
+            if (matchedCard) return matchedCard.id;
+
             const padrao = this.data.config.webhookCartaoPadrao;
             if (padrao && this.data.cartoes.some(c => c.id === padrao)) return padrao;
             if (this.data.cartoes.length > 0) return this.data.cartoes[0].id;
 
-            // Se o usuário ainda não tiver cartão cadastrado, cria um automaticamente
             const cardName = tx.bankHint ? `Cartão ${tx.bankHint}` : 'Cartão Principal';
             const newCardId = 'card_' + Date.now() + Math.random().toString(36).slice(2, 5);
             this.data.cartoes.push({
@@ -324,6 +384,7 @@ class StateManager {
                 diaVencimento: 12,
                 fechamento: 5,
                 vencimento: 12,
+                apelidos: last4 || '',
                 cor: tx.bankHint === 'Nubank' ? 'purple' : (tx.bankHint === 'C6' ? 'black' : 'blue')
             });
             return newCardId;

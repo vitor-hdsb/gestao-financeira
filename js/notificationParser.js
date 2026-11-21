@@ -32,18 +32,18 @@ const CATEGORY_RULES = [
 ];
 
 const BANK_PATTERNS = [
-    { name: 'Nubank', re: /\b(nubank|nu\s*pagamentos|roxinho)\b/i },
-    { name: 'C6', re: /\b(c6\s*bank|c6\s*carbon|banco\s*c6|\bc6\b)\b/i },
-    { name: 'Itaú', re: /\b(itau|itaú|personnalite|uniclass|iti)\b/i },
-    { name: 'Inter', re: /\b(banco\s*inter|\binter\b)\b/i },
-    { name: 'Santander', re: /\b(santander|sx\b|unique)\b/i },
-    { name: 'Bradesco', re: /\b(bradesco|next\b)\b/i },
-    { name: 'Banco do Brasil', re: /\b(banco\s*do\s*brasil|ourocard|\bbb\b)\b/i },
-    { name: 'XP', re: /\b(xp\s*investimentos|cartao\s*xp|\bxp\b)\b/i },
-    { name: 'BTG', re: /\b(btg\s*pactual|\bbtg\b)\b/i },
-    { name: 'Mercado Pago', re: /\b(mercado\s*pago|mercadopago)\b/i },
-    { name: 'PicPay', re: /\b(picpay)\b/i },
-    { name: 'Caixa', re: /\b(caixa\s*economica|\bcaixa\b)\b/i }
+    { name: 'Nubank', aliases: ['nubank', 'nu', 'roxinho', 'ultravioleta', 'nupagamentos'], re: /\b(nubank|nu\s*pagamentos|nu\s*s\.?a\.?|roxinho|ultravioleta|\bnu\b)\b/i },
+    { name: 'C6', aliases: ['c6', 'c6bank', 'carbon', 'c6carbon'], re: /\b(c6\s*bank|c6\s*carbon|carbon\s*mastercard|banco\s*c6|\bc6\b)\b/i },
+    { name: 'Itaú', aliases: ['itau', 'itaú', 'itaucard', 'personnalite', 'uniclass', 'iti'], re: /\b(itau|itaú|itaucard|personnalit[eé]|uniclass|iti)\b/i },
+    { name: 'Inter', aliases: ['inter', 'bancointer'], re: /\b(banco\s*inter|inter\s*mastercard|\binter\b)\b/i },
+    { name: 'Santander', aliases: ['santander', 'sx', 'unique', 'aadvantage'], re: /\b(santander|sx\b|unique|aadvantage)\b/i },
+    { name: 'Bradesco', aliases: ['bradesco', 'bradescard', 'next'], re: /\b(bradesco|bradescard|next\b)\b/i },
+    { name: 'Banco do Brasil', aliases: ['bb', 'bancodobrasil', 'ourocard', 'brasil'], re: /\b(banco\s*do\s*brasil|ourocard|\bbb\b)\b/i },
+    { name: 'XP', aliases: ['xp', 'xpinvestimentos', 'xpvisa'], re: /\b(xp\s*investimentos|cart[ãa]o\s*xp|xp\s*visa|\bxp\b)\b/i },
+    { name: 'BTG', aliases: ['btg', 'btgpactual'], re: /\b(btg\s*pactual|\bbtg\b)\b/i },
+    { name: 'Mercado Pago', aliases: ['mercadopago', 'mp'], re: /\b(mercado\s*pago|mercadopago)\b/i },
+    { name: 'PicPay', aliases: ['picpay'], re: /\b(picpay)\b/i },
+    { name: 'Caixa', aliases: ['caixa', 'cef'], re: /\b(caixa\s*econ[ôo]mica|\bcaixa\b)\b/i }
 ];
 
 // Notificações promocionais ou meramente informativas que trazem "R$" mas NÃO são uma transação nova
@@ -307,9 +307,10 @@ export function parseBankNotification(input = {}) {
         descricao = descricao.slice(0, 70).trim();
     }
 
-    // 4. Identificar Banco / Cartão (prioriza o campo `app` da notificação do iOS!)
-    const bankHint = detectBankHint(notifApp) || detectBankHint(cardField) || detectBankHint(combinedContext);
-    const mLast4 = combinedContext.match(/(?:final|\*{2,4})\s*(\d{4})\b/i);
+    // 4. Identificar Banco / Cartão (prioriza o campo `app` e `card` da notificação/Apple Pay do iOS!)
+    const bankHint = detectBankHint(cardField) || detectBankHint(notifApp) || detectBankHint(combinedContext);
+    const mLast4 = combinedContext.match(/(?:final|terminado\s+em|[\*\u2022\u00b7•]{2,4})\s*(\d{4})\b/i)
+        || cardField.match(/(\d{4})\s*\)?$/);
     const cardLast4 = mLast4 ? mLast4[1] : null;
     const cardLabel = cardField || notifApp || bankHint || null;
 
