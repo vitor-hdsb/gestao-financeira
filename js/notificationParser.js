@@ -187,9 +187,14 @@ export function parseBankNotification(input = {}) {
                 if (p >= 1 && p <= 36) parcelas = p;
             }
             if (valorTotal <= 0) {
-                const mBrl = rawText.match(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{1,2})?)/i)
-                    || rawText.match(/BRL\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{1,2})?)/i)
-                    || rawText.match(/\b(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})\b/);
+                // Normaliza fala da Siri como "48 e 90" -> "48,90"
+                const normalizedSpeech = rawText.replace(/\b(\d{1,4})\s+e\s+(\d{2})\b/gi, '$1,$2');
+                const mBrl = normalizedSpeech.match(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+(?:[.,]\d{1,2})?)/i)
+                    || normalizedSpeech.match(/BRL\s*(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+(?:[.,]\d{1,2})?)/i)
+                    || normalizedSpeech.match(/\b(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+,\d{1,2})\b/)
+                    || normalizedSpeech.match(/\b(\d+(?:[.,]\d{1,2})?)\s*(?:reais|real)\b/i)
+                    || normalizedSpeech.match(/(?:valor|por|de)\s+(\d+(?:[.,]\d{1,2})?)\b/i)
+                    || normalizedSpeech.match(/\b(\d+(?:[.,]\d{1,2})?)\b/);
                 if (mBrl) {
                     valorTotal = parseCurrencyNumber(mBrl[1]);
                 }
@@ -224,10 +229,13 @@ export function parseBankNotification(input = {}) {
         }
 
         if (!descricao) {
-            // Limpa frases padrões de bancos e usa o restante como descrição
+            // Limpa frases padrões de bancos e valores monetários e usa o restante como descrição
             descricao = rawText
-                .replace(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{1,2})?)/gi, '')
-                .replace(/\b(compra\s+aprovada|compra\s+no\s+cr[ée]dito|compra\s+no\s+d[ée]bito|aprovada|no\s+seu\s+cart[ãa]o|para\s+o\s+cart[ãa]o|com\s+final\s+\d{4}|final\s+\d{4}|em\s+\d{1,2}x)\b/gi, '')
+                .replace(/\b(\d{1,4})\s+e\s+(\d{2})\b/gi, '')
+                .replace(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+(?:[.,]\d{1,2})?)/gi, '')
+                .replace(/\b(\d+(?:[.,]\d{1,2})?)\s*(?:reais|real)\b/gi, '')
+                .replace(/\b(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+,\d{1,2})\b/g, '')
+                .replace(/\b(compra\s+aprovada|compra\s+no\s+cr[ée]dito|compra\s+no\s+d[ée]bito|aprovada|no\s+seu\s+cart[ãa]o|para\s+o\s+cart[ãa]o|no\s+cart[ãa]o|com\s+final\s+\d{4}|final\s+\d{4}|em\s+\d{1,2}x|no\s+nubank|no\s+c6|no\s+ita[úu]|no\s+inter)\b/gi, '')
                 .replace(/\s+/g, ' ')
                 .replace(/^[\s\-:,.;]+|[\s\-:,.;]+$/g, '')
                 .trim();

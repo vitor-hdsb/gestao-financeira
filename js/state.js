@@ -389,6 +389,9 @@ class StateManager {
     }
 
     _commitWebhookItem(item) {
+        if (item.data && item.data.length >= 7) {
+            this.data.config.mesAtual = item.data.slice(0, 7);
+        }
         if (item.entryType === 'receita') {
             this.data.receitas.unshift({
                 id: 'rec_' + Date.now() + Math.random().toString(36).slice(2, 6),

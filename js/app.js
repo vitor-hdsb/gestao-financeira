@@ -1354,11 +1354,12 @@ class NexusApp {
     // INTEGRAÇÃO DIRETA IPHONE (APPLE PAY & NOTIFICAÇÕES VIA WEBHOOK)
     // =========================================================================
 
-    getIphoneWebhookUrl() {
+    getIphoneWebhookUrl(includeTextParam = true) {
         const origin = typeof window !== 'undefined' ? window.location.origin : 'https://gestao-financeira-eta-one.vercel.app';
         const uid = state.userId || 'SEU_UID';
         const token = state.data.config.webhookToken || '';
-        return `${origin}/api/webhook?uid=${encodeURIComponent(uid)}&token=${encodeURIComponent(token)}`;
+        const base = `${origin}/api/webhook?uid=${encodeURIComponent(uid)}&token=${encodeURIComponent(token)}`;
+        return includeTextParam ? `${base}&text=` : base;
     }
 
     updateIphoneSyncBadge(data = state.data) {
@@ -1505,7 +1506,7 @@ class NexusApp {
             // Garante que o token atual já foi gravado na nuvem antes do teste
             state.flushCloud();
 
-            const url = this.getIphoneWebhookUrl();
+            const url = this.getIphoneWebhookUrl(false);
             const response = await fetch(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

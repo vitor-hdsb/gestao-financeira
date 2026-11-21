@@ -930,41 +930,44 @@
 
             <!-- 3. PASSO A PASSO NO IPHONE (ATALHOS DO IOS) -->
             <div style="padding:16px; border-radius:12px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08);">
-                <h4 style="margin:0 0 12px 0; font-size:14px;">3. Como Configurar no seu iPhone (leva 2 minutos no app "Atalhos")</h4>
+                <h4 style="margin:0 0 12px 0; font-size:14px;">3. Como Configurar no seu iPhone (App "Atalhos" — Sem precisar montar JSON!)</h4>
+                <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">
+                    A sua URL acima já termina com <code>&amp;text=</code>. Isso significa que no iPhone você <strong>não precisa</strong> configurar POST nem JSON — basta colar a URL e adicionar a variável no final! Escolha o modo que preferir:
+                </p>
 
-                <div style="margin-bottom:14px; padding:12px; border-radius:10px; background:rgba(0,0,0,0.35);">
-                    <strong style="font-size:13px; color:#a78bfa;">Opção A — 100% Automática ao pagar por aproximação (Apple Pay / Carteira)</strong>
+                <div style="margin-bottom:12px; padding:12px; border-radius:10px; background:rgba(0,0,0,0.35);">
+                    <strong style="font-size:13px; color:#38bdf8;">Modo 1 (Mais Prático) — 2 Toques Atrás do iPhone (Lê qualquer Notificação do Nubank/C6 ou Comprovante Pix)</strong>
                     <ol style="font-size:12px; color:var(--text-secondary); margin:8px 0 0 18px; line-height:1.65;">
-                        <li>Abra o app <strong>Atalhos (Shortcuts)</strong> no iPhone &rarr; aba <strong>Automação</strong> &rarr; toque em <strong>+</strong>.</li>
-                        <li>Escolha o gatilho <strong>Transação</strong> (Ao tocar um cartão da Carteira): marque seus cartões (Nubank, C6, etc.) e selecione <strong>Executar Imediatamente</strong>.</li>
-                        <li>Toque em <strong>Nova Automação em Branco</strong> e adicione a ação <strong>Obter Conteúdo de URL</strong>:
+                        <li>Abra o app <strong>Atalhos</strong> no iPhone &rarr; aba <strong>Atalhos</strong> (canto inferior esquerdo) &rarr; toque em <strong>+</strong> no topo.</li>
+                        <li>Adicione estas 3 ações na busca:
                             <ul style="margin:4px 0 4px 16px;">
-                                <li><strong>URL:</strong> cole a sua URL copiada no item 1 acima.</li>
-                                <li><strong>Método:</strong> <code>POST</code> | <strong>Corpo da Solicitação:</strong> <code>JSON</code></li>
-                                <li>Adicione 3 campos de Texto no JSON apontando para a variável <em>Entrada do Atalho (Transação)</em>:
-                                    <code>merchant</code> = <em>Comerciante (ou Nome)</em>,
-                                    <code>amount</code> = <em>Valor</em>,
-                                    <code>card</code> = <em>Cartão ou Passe</em>.
-                                </li>
+                                <li>1ª ação: <strong>Capturar Tela</strong></li>
+                                <li>2ª ação: <strong>Extrair Texto da Imagem</strong></li>
+                                <li>3ª ação: <strong>Obter Conteúdo de URL</strong> &rarr; toque no campo da URL, <strong>cole a sua URL copiada acima</strong> e, logo depois do <code>&amp;text=</code>, selecione a variável <strong>Texto da Imagem</strong>.</li>
+                            </ul>
+                        </li>
+                        <li>Ative os 2 toques atrás do iPhone: vá em <strong>Ajustes &rarr; Acessibilidade &rarr; Toque &rarr; Tocar Atrás &rarr; Toque Duplo</strong> e marque esse atalho!</li>
+                    </ol>
+                </div>
+
+                <div style="margin-bottom:12px; padding:12px; border-radius:10px; background:rgba(0,0,0,0.35);">
+                    <strong style="font-size:13px; color:#10b981;">Modo 2 (Por Voz / Siri ou Digitação) — "E aí Siri, Lançar no Nexus"</strong>
+                    <ol style="font-size:12px; color:var(--text-secondary); margin:8px 0 0 18px; line-height:1.65;">
+                        <li>No app <strong>Atalhos</strong> &rarr; aba <strong>Atalhos</strong> &rarr; toque em <strong>+</strong> e dê o nome <strong>Lançar no Nexus</strong>.</li>
+                        <li>Adicione apenas 2 ações:
+                            <ul style="margin:4px 0 4px 16px;">
+                                <li>1ª ação: <strong>Solicitar Entrada</strong> (Pergunta: <em>"Qual foi o gasto?"</em> — ex.: <em>"iFood 48 e 90 no C6"</em> ou <em>"Mercado 150 reais no Nubank"</em>).</li>
+                                <li>2ª ação: <strong>Obter Conteúdo de URL</strong> &rarr; cole sua URL acima e, logo após <code>&amp;text=</code>, insira a variável <strong>Entrada Fornecida</strong>.</li>
                             </ul>
                         </li>
                     </ol>
                 </div>
 
                 <div style="padding:12px; border-radius:10px; background:rgba(0,0,0,0.35);">
-                    <strong style="font-size:13px; color:#38bdf8;">Opção B — Captura de Notificações, Compras Online e Pix (Toque Traseiro / Print)</strong>
-                    <ol style="font-size:12px; color:var(--text-secondary); margin:8px 0 0 18px; line-height:1.65;">
-                        <li>No app <strong>Atalhos</strong> &rarr; aba <strong>Atalhos</strong> &rarr; toque em <strong>+</strong> e dê o nome <em>"Lançar no Nexus"</em>.</li>
-                        <li>Adicione 3 ações em sequência:
-                            <ul style="margin:4px 0 4px 16px;">
-                                <li>1ª ação: <strong>Capturar Tela</strong> (tira print da notificação do Nubank/C6 ou comprovante do Pix na tela).</li>
-                                <li>2ª ação: <strong>Extrair Texto da Imagem</strong> (lê automaticamente o texto da captura de tela).</li>
-                                <li>3ª ação: <strong>Obter Conteúdo de URL</strong> &rarr; cole sua URL acima, Método <code>POST</code>, Corpo <code>JSON</code> com 1 campo: <code>text</code> = <em>Texto da Imagem</em>.</li>
-                                <li><em>(Opcional)</em> 4ª ação: <strong>Mostrar Notificação</strong> exibindo o campo <code>mensagem</code> retornado pela URL!</li>
-                            </ul>
-                        </li>
-                        <li>Para disparar com 2 toques atrás do iPhone: vá em <strong>Ajustes &rarr; Acessibilidade &rarr; Toque &rarr; Tocar Atrás &rarr; Toque Duplo</strong> e selecione o atalho <em>"Lançar no Nexus"</em>!</li>
-                    </ol>
+                    <strong style="font-size:13px; color:#a78bfa;">Modo 3 (Apple Pay por Aproximação) — Gatilho "Carteira" ou "Mensagem (SMS)"</strong>
+                    <p style="font-size:12px; color:var(--text-secondary); margin:6px 0 0 0; line-height:1.6;">
+                        No iOS em Português, o gatilho do Apple Pay fica na aba inferior <strong>Automação</strong> (ícone de relógio) &rarr; botão <strong>+</strong> &rarr; role até <strong>Carteira</strong> (ícone da Apple Wallet, <em>"Ao tocar um cartão ou passe da Carteira"</em> — exige iOS 17.4+) ou <strong>Mensagem</strong> (para SMS de compra aprovada do banco). Dentro dele, basta usar a ação <strong>Obter Conteúdo de URL</strong> colando sua URL + os dados da entrada!
+                    </p>
                 </div>
             </div>
 
