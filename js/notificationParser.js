@@ -259,20 +259,25 @@ export function parseBankNotification(input = {}) {
     let descricao = merchantField;
 
     if (!descricao && rawText) {
+        // Remove trechos de data e hora ("em 21/11/26", "às 13:45") para nunca confundir a data com o nome da loja
+        const textWithoutDateTime = rawText
+            .replace(/,?\s*\bem\s+\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/gi, '')
+            .replace(/,?\s*\b[àa]s\s+\d{1,2}[h:]\d{2}(?::\d{2})?\b/gi, '');
+
         const patterns = [
             // "Compra de R$ 48,90 APROVADA em IFOOD *IFOOD para o cartão..."
-            /(?:aprovad[ao]\s+em|compra\s+em|estabelecimento\s*:?)\s+([^\.\n]+?)(?:\s+para\s+o\s+cart[ãa]o|\s+no\s+cart[ãa]o|\s+com\s+o?\s*cart[ãa]o|\s+cart[ãa]o\s+virtual|\s+final\s+\d{4}|\s+em\s+\d{1,2}\s*x|\s+em\s+\d{2}\/\d{2}|\s+[àa]s\s+\d{1,2}:\d{2}|\s+valor|\s*\.\s*|$)/i,
-            // "Compra aprovada no seu cartão ... R$ 48,90 em UBER *TRIP"
-            /R\$\s*[\d.,]+(?:\s+em\s+\d{1,2}\s*x)?\s+(?:aprovad[ao]\s+)?(?:em|no|na)\s+([^\.\n]+?)(?:\s+para\s+o\s+cart[ãa]o|\s+no\s+cart[ãa]o|\s+cart[ãa]o\s+virtual|\s+final\s+\d{4}|\s+em\s+\d{1,2}\s*x|\s+em\s+\d{2}\/\d{2}|\s+[àa]s\s+\d{1,2}:\d{2}|\s*\.\s*|$)/i,
+            /(?:aprovad[ao]\s+em|compra\s+em|estabelecimento\s*:?)\s+(?!\d{1,2}\/\d{1,2})([^\.\n]+?)(?:,?\s+aprovad[ao]|\s+para\s+o\s+cart[ãa]o|\s+no\s+cart[ãa]o|\s+com\s+o?\s*cart[ãa]o|\s+cart[ãa]o\s+virtual|\s+final\s+\d{4}|\s+em\s+\d{1,2}\s*x|\s+valor|\s*\.\s*|$)/i,
+            // "Compra no cartão final 8431, de R$ 48,00, em FABIANA GONCALV, aprovada."
+            /R\$\s*\d+(?:[.,]\d+)*(?:,?\s+em\s+\d{1,2}\s*x)?,?\s+(?:aprovad[ao]\s+)?(?:em|no|na)\s+(?!\d{1,2}\/\d{1,2})([^\.\n]+?)(?:,?\s+aprovad[ao]|\s+para\s+o\s+cart[ãa]o|\s+no\s+cart[ãa]o|\s+cart[ãa]o\s+virtual|\s+final\s+\d{4}|\s+em\s+\d{1,2}\s*x|\s*\.\s*|$)/i,
             // "Pix enviado de R$ 80,00 para João Silva" / "Você recebeu um Pix de R$ 200,00 de Maria"
             /(?:pix\s+(?:enviado|recebido|realizado).*?(?:para|de)|transfer[êe]ncia.*?(?:para|de)|voc[êe]\s+(?:enviou|recebeu|transferiu).*?(?:para|de)|pagamento\s+para)\s+([A-ZÀ-Úa-zà-ú0-9\s\.\*\/\-]{2,50}?)(?:\s+no\s+valor|\s+de\s+R\$|\s+em\s+\d{2}\/\d{2}|\s+[àa]s\s+\d{1,2}:\d{2}|\.|$)/i
         ];
 
         for (const re of patterns) {
-            const m = rawText.match(re);
+            const m = textWithoutDateTime.match(re);
             if (m && m[1]) {
-                descricao = m[1].trim();
-                break;
+                descricao = m[1].replace(/,?\s*aprovad[ao]s?$/i, '').replace(/^[\s\-:,.;]+|[\s\-:,.;]+$/g, '').trim();
+                if (descricao) break;
             }
         }
 

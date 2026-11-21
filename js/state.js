@@ -372,6 +372,25 @@ class StateManager {
 
             const padrao = this.data.config.webhookCartaoPadrao;
             if (padrao && this.data.cartoes.some(c => c.id === padrao)) return padrao;
+
+            // Se identificou claramente um banco novo que ainda não existe nos cartões, cria o cartão dele para não misturar faturas
+            if (tx.bankHint) {
+                const newCardId = 'card_' + Date.now() + Math.random().toString(36).slice(2, 5);
+                const colorMap = { Nubank: 'purple', C6: 'black', Bradesco: 'red', Santander: 'red', 'Itaú': 'orange', Inter: 'orange' };
+                this.data.cartoes.push({
+                    id: newCardId,
+                    nome: tx.bankHint,
+                    limite: 5000,
+                    diaFechamento: 5,
+                    diaVencimento: 12,
+                    fechamento: 5,
+                    vencimento: 12,
+                    apelidos: last4 || '',
+                    cor: colorMap[tx.bankHint] || 'blue'
+                });
+                return newCardId;
+            }
+
             if (this.data.cartoes.length > 0) return this.data.cartoes[0].id;
 
             const cardName = tx.bankHint ? `Cartão ${tx.bankHint}` : 'Cartão Principal';

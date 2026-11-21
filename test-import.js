@@ -206,6 +206,15 @@ async function runTests() {
         app: 'Nubank'
     });
     assert.equal(n8.ignorado, true);
+
+    // Teste real da notificação "Compra no cartão final 8431, de R$ 48,00, em 21/11/26, às 13:45, em FABIANA GONCALV, aprovada."
+    const n9 = parseBankNotification({
+        titulo: 'Compra aprovada!',
+        corpo: 'Compra no cartão final 8431, de R$ 48,00, em 21/11/26, às 13:45, em FABIANA GONCALV, aprovada.'
+    });
+    assert.equal(n9.valorTotal, 48);
+    assert.equal(n9.cardLast4, '8431');
+    assert.equal(n9.descricao, 'FABIANA GONCALV');
     console.log('✓ notificationParser.js (iPhone Sync + Notificações Nativas iOS) passou em todos os testes');
 
     console.log('=== TODOS OS TESTES PASSARAM COM SUCESSO! ===');
