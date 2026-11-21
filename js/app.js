@@ -514,7 +514,7 @@ class NexusApp {
         const items = window.__tempEnrichedCsv || [];
         
         tbody.innerHTML = items.map(item => {
-            if (!item.rateio) item.rateio = { 'meu': 100 };
+            if (!item.rateio) item.rateio = state.getRateioPadraoOrigem(item.accountId);
             const disabled = item.type === 'credito' ? 'disabled' : '';
             
             const parts = [];
@@ -1079,6 +1079,20 @@ class NexusApp {
             const curDate = localISODate();
             const inputData = modal.querySelector('input[type="date"]');
             if (inputData && !inputData.value) inputData.value = curDate;
+            if (modalId === 'modal-compra') {
+                const cartaoSelect = document.getElementById('modal-compra-cartao');
+                if (cartaoSelect) {
+                    window.__currentRateio = state.getRateioPadraoOrigem(cartaoSelect.value);
+                    this.updateRateioBadge('modal-compra-rateio-badge', window.__currentRateio);
+                    if (!cartaoSelect._rateioBound) {
+                        cartaoSelect._rateioBound = true;
+                        cartaoSelect.addEventListener('change', () => {
+                            window.__currentRateio = state.getRateioPadraoOrigem(cartaoSelect.value);
+                            this.updateRateioBadge('modal-compra-rateio-badge', window.__currentRateio);
+                        });
+                    }
+                }
+            }
         }
     }
 

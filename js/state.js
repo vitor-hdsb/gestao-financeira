@@ -99,6 +99,9 @@ function normalizeData(parsed) {
     out.cartoes.forEach(c => {
         if (c.diaFechamento === undefined && c.fechamento !== undefined) c.diaFechamento = c.fechamento;
         if (c.diaVencimento === undefined && c.vencimento !== undefined) c.diaVencimento = c.vencimento;
+        if (!c.rateioPadrao && (/santander/i.test(c.nome || '') || /8431/.test(c.apelidos || ''))) {
+            c.rateioPadrao = { meu: 40, Rafael: 60 };
+        }
     });
 
     out.receitas.forEach(r => {
@@ -377,6 +380,7 @@ class StateManager {
             if (tx.bankHint) {
                 const newCardId = 'card_' + Date.now() + Math.random().toString(36).slice(2, 5);
                 const colorMap = { Nubank: 'purple', C6: 'black', Bradesco: 'red', Santander: 'red', 'Itaú': 'orange', Inter: 'orange' };
+                const isSantander = /santander/i.test(tx.bankHint) || last4 === '8431';
                 this.data.cartoes.push({
                     id: newCardId,
                     nome: tx.bankHint,
@@ -386,7 +390,8 @@ class StateManager {
                     fechamento: 5,
                     vencimento: 12,
                     apelidos: last4 || '',
-                    cor: colorMap[tx.bankHint] || 'blue'
+                    cor: colorMap[tx.bankHint] || 'blue',
+                    ...(isSantander ? { rateioPadrao: { meu: 40, Rafael: 60 } } : {})
                 });
                 return newCardId;
             }
@@ -407,6 +412,43 @@ class StateManager {
                 cor: tx.bankHint === 'Nubank' ? 'purple' : (tx.bankHint === 'C6' ? 'black' : 'blue')
             });
             return newCardId;
+        }
+    }
+
+    /**
+     * Retorna o rateio padrão configurado para o cartão ou conta (ex.: Santander -> { meu: 40, Rafael: 60 }).
+     */
+    getRateioPadraoOrigem(origemId) {
+        if (!origemId) return { meu: 100 };
+        const card = this.data.cartoes.find(c => c.id === origemId);
+        if (card) {
+            if (card.rateioPadrao && typeof card.rateioPadrao === 'object') {
+                return { ...card.rateioPadrao };
+            }
+            if (/santander/i.test(card.nome || '') || /8431/.test(card.apelidos || '')) {
+                return { meu: 40, Rafael: 60 };
+            }
+        }
+        const conta = this.data.contas.find(c => c.id === origemId);
+        if (conta) {
+            if (conta.rateioPadrao && typeof conta.rateioPadrao === 'object') {
+                return { ...conta.rateioPadrao };
+            }
+            if (/santander/i.test(conta.nome || '') || /santander/i.test(conta.banco || '')) {
+                return { meu: 40, Rafael: 60 };
+            }
+        }
+        return { meu: 100 };
+    }
+
+    _ensurePessoasFromRateio(mes, rateio) {
+        if (!mes || !rateio || typeof rateio !== 'object') return;
+        if (!this.data.pessoasPorMes) this.data.pessoasPorMes = {};
+        if (!Array.isArray(this.data.pessoasPorMes[mes])) this.data.pessoasPorMes[mes] = [];
+        for (const pessoa of Object.keys(rateio)) {
+            if (pessoa !== 'meu' && !this.data.pessoasPorMes[mes].includes(pessoa)) {
+                this.data.pessoasPorMes[mes].push(pessoa);
+            }
         }
     }
 
@@ -447,6 +489,8 @@ class StateManager {
             }
         }
 
+        const defaultRateio = tx.rateio || this.getRateioPadraoOrigem(origemId);
+
         if (this.data.config.webhookModo === 'revisar') {
             if (!Array.isArray(this.data.webhookPendentes)) this.data.webhookPendentes = [];
             const exists = inboxId && this.data.webhookPendentes.some(p => p.inboxId === inboxId);
@@ -466,7 +510,7 @@ class StateManager {
                     bankHint: tx.bankHint || '',
                     cardLabel: tx.cardLabel || '',
                     rawText: tx.rawText || '',
-                    rateio: { meu: 100 }
+                    rateio: defaultRateio
                 });
             }
             return { mode: 'revisar', summary };
@@ -483,7 +527,7 @@ class StateManager {
             categoria,
             data,
             origemId,
-            rateio: tx.rateio || { meu: 100 }
+            rateio: defaultRateio
         });
 
         return { mode: 'direto', summary };
@@ -492,6 +536,10 @@ class StateManager {
     _commitWebhookItem(item) {
         if (item.data && item.data.length >= 7) {
             this.data.config.mesAtual = item.data.slice(0, 7);
+        }
+        const resolvedRateio = item.rateio || this.getRateioPadraoOrigem(item.origemId);
+        if (item.data && item.data.length >= 7) {
+            this._ensurePessoasFromRateio(item.data.slice(0, 7), resolvedRateio);
         }
         if (item.entryType === 'receita') {
             this.data.receitas.unshift({
@@ -516,7 +564,7 @@ class StateManager {
                 cartaoId: item.origemId,
                 cat: item.categoria || 'Outros',
                 natureza: 'variavel',
-                rateio: item.rateio || { meu: 100 },
+                rateio: resolvedRateio,
                 quitada: false,
                 mesQuitacao: null,
                 valoresMensais: {},
@@ -755,6 +803,10 @@ class StateManager {
         const valorTotal = parseFloat(compra.valorTotal) || 0;
         const parcelas = parseInt(compra.parcelas) || 1;
         const valorParcela = compra.tipo === 'Parcelado' ? (valorTotal / parcelas) : valorTotal;
+        const rateio = compra.rateio || this.getRateioPadraoOrigem(compra.cartaoId);
+        if (compra.data && compra.data.length >= 7) {
+            this._ensurePessoasFromRateio(compra.data.slice(0, 7), rateio);
+        }
 
         this.data.despesas.push({
             id: newId,
@@ -764,7 +816,7 @@ class StateManager {
             cat: compra.cat || 'Outros',
             tipo: compra.tipo || 'A vista',
             natureza: compra.natureza || 'Variável', // Fixo vs Variável
-            rateio: compra.rateio || { 'meu': 100 }, // Divisão de custos em %
+            rateio, // Divisão de custos em %
             parcelas: parcelas,
             valorTotal: valorTotal,
             valorParcela: valorParcela,
