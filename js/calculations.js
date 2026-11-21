@@ -39,10 +39,10 @@ export function valorMeu(d, valor) {
 
 export const calcEngine = {
     getMesesLista() {
-        const anoAtual = localMonth().slice(0, 4);
+        const mesHoje = localMonth();
         const lista = [];
-        for (let m = 1; m <= 12; m++) {
-            lista.push(`${anoAtual}-${String(m).padStart(2, '0')}`);
+        for (let i = -3; i <= 6; i++) {
+            lista.push(offsetMonth(mesHoje, i));
         }
         return lista;
     },
