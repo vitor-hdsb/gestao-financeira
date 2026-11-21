@@ -3,6 +3,15 @@ service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
+
+      // Caixa de entrada do Webhook (iPhone / Atalhos):
+      // Permite apenas criar novos itens se o token enviado bater com o token salvo pelo usuário em config.webhookToken
+      match /webhook_inbox/{txId} {
+        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow create: if request.resource.data.token is string
+                      && request.resource.data.token.size() >= 16
+                      && request.resource.data.token == get(/databases/$(database)/documents/users/$(userId)).data.config.webhookToken;
+      }
     }
   }
 }

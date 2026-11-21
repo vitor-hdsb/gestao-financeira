@@ -6,13 +6,22 @@
  *       datas em fuso local e exportação segura.
  */
 
-import { db, doc, setDoc, getDoc } from './firebase.js';
+import { db, doc, setDoc, getDoc, collection, deleteDoc, onSnapshot } from './firebase.js';
 import { localISODate, localMonth, offsetMonth, shiftDateMonths, stripUndefined } from './utils.js';
 
 const STORAGE_KEY = 'NEXUS_FINANCE_DATA_V1';
 const OWNER_KEY = 'NEXUS_FINANCE_OWNER';
 const CLOUD_SAVE_DELAY_MS = 600;
 const MAX_DOC_BYTES = 900 * 1024; // limite do Firestore é 1 MiB por documento
+
+function generateWebhookToken() {
+    const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    let token = 'nxf_';
+    for (let i = 0; i < 24; i++) {
+        token += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return token;
+}
 
 // Estado inicial padrão (vazio). É função para que o mês atual nunca fique "congelado".
 function makeDefaultState() {
@@ -21,7 +30,11 @@ function makeDefaultState() {
             mesAtual: localMonth(),
             simTaxa: 0.85,
             simTaxaTipo: 'am',
-            simAporte: 1500
+            simAporte: 1500,
+            webhookToken: generateWebhookToken(),
+            webhookModo: 'direto', // 'direto' (lança na hora) ou 'revisar' (vai para fila de revisão/rateio)
+            webhookCartaoPadrao: '',
+            webhookContaPadrao: ''
         },
         contas: [],
         receitas: [],
@@ -35,11 +48,12 @@ function makeDefaultState() {
             diasPassados: 10
         },
         vavrGastos: [],
-        pessoasPorMes: {}
+        pessoasPorMes: {},
+        webhookPendentes: []
     };
 }
 
-const ARRAY_KEYS = ['contas', 'receitas', 'cartoes', 'despesas', 'investimentos', 'vavrGastos'];
+const ARRAY_KEYS = ['contas', 'receitas', 'cartoes', 'despesas', 'investimentos', 'vavrGastos', 'webhookPendentes'];
 
 /**
  * Normaliza qualquer dado vindo da nuvem / localStorage / backup JSON:
@@ -55,6 +69,12 @@ function normalizeData(parsed) {
         beneficios: { ...base.beneficios, ...(src.beneficios || {}) },
         pessoasPorMes: (src.pessoasPorMes && typeof src.pessoasPorMes === 'object') ? src.pessoasPorMes : {}
     };
+    if (!out.config.webhookToken || typeof out.config.webhookToken !== 'string' || out.config.webhookToken.length < 16) {
+        out.config.webhookToken = generateWebhookToken();
+    }
+    if (out.config.webhookModo !== 'revisar' && out.config.webhookModo !== 'direto') {
+        out.config.webhookModo = 'direto';
+    }
     ARRAY_KEYS.forEach(k => {
         out[k] = Array.isArray(out[k]) ? out[k].filter(item => item && typeof item === 'object') : [];
     });
@@ -136,13 +156,15 @@ class StateManager {
     }
 
     notice(msg, type = 'error') {
-        console[type === 'error' ? 'error' : 'warn'](msg);
+        const logFn = type === 'error' ? 'error' : (type === 'info' ? 'info' : 'warn');
+        console[logFn](msg);
         if (typeof this.onNotice === 'function') this.onNotice(msg, type);
     }
 
     async init(userId) {
         this.userId = userId;
         await this.loadFromCloud();
+        this.setupWebhookInboxListener();
     }
 
     async loadFromCloud() {
@@ -166,24 +188,268 @@ class StateManager {
         }
 
         let migrated = false;
+        let tokenGeneratedNow = false;
         try {
             const docSnap = await getDoc(doc(db, 'users', this.userId));
             if (docSnap.exists()) {
-                this.data = normalizeData(docSnap.data());
+                const rawCloud = docSnap.data();
+                const hadToken = Boolean(rawCloud?.config?.webhookToken && rawCloud.config.webhookToken.length >= 16);
+                this.data = normalizeData(rawCloud);
+                if (!hadToken) tokenGeneratedNow = true;
                 try {
                     localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
                     localStorage.setItem(OWNER_KEY, this.userId);
                 } catch (err) { /* ignore quota error */ }
-            } else if (hasLocal) {
-                migrated = true;
+            } else {
+                tokenGeneratedNow = true;
+                if (hasLocal) migrated = true;
             }
             this.cloudReady = true;
         } catch (e) {
             this.cloudReady = false;
             this.notice('Sem conexão com a nuvem no momento (' + (e.code || 'offline') + '). Exibindo cópia local deste aparelho.', 'warn');
         }
-        if (migrated && this.cloudReady) this.save();
+        if ((migrated || tokenGeneratedNow) && this.cloudReady) {
+            this.save();
+            this.flushCloud();
+        }
         this.notifyListeners();
+    }
+
+    setupWebhookInboxListener() {
+        if (!this.userId || !db) return;
+        if (this._unsubscribeInbox) {
+            try { this._unsubscribeInbox(); } catch (_) {}
+        }
+        if (!this._processedInboxIds) this._processedInboxIds = new Set();
+
+        try {
+            const inboxCol = collection(db, 'users', this.userId, 'webhook_inbox');
+            this._unsubscribeInbox = onSnapshot(inboxCol, (snapshot) => {
+                if (snapshot.empty) return;
+                let addedDirectCount = 0;
+                let addedReviewCount = 0;
+                let lastSummary = '';
+
+                this.batch(() => {
+                    snapshot.docs.forEach((docSnap) => {
+                        const inboxId = docSnap.id;
+                        if (this._processedInboxIds.has(inboxId)) return;
+                        this._processedInboxIds.add(inboxId);
+
+                        const tx = docSnap.data() || {};
+                        const res = this.ingestWebhookTransaction(tx, inboxId);
+                        if (res.mode === 'direto') {
+                            addedDirectCount++;
+                            lastSummary = res.summary;
+                        } else if (res.mode === 'revisar') {
+                            addedReviewCount++;
+                            lastSummary = res.summary;
+                        }
+
+                        // Remove da fila da nuvem após incorporar no estado do usuário
+                        deleteDoc(doc(db, 'users', this.userId, 'webhook_inbox', inboxId)).catch(err => {
+                            console.warn('Erro ao limpar item processado da webhook_inbox:', err);
+                        });
+                    });
+                });
+
+                this.flushCloud();
+
+                if (addedDirectCount === 1) {
+                    this.notice(`📱 Lançado via iPhone: ${lastSummary}`, 'info');
+                } else if (addedDirectCount > 1) {
+                    this.notice(`📱 ${addedDirectCount} lançamentos do iPhone adicionados automaticamente!`, 'info');
+                }
+                if (addedReviewCount > 0) {
+                    this.notice(`📱 ${addedReviewCount} lançamento(s) do iPhone aguardando revisão em "iPhone Sync".`, 'info');
+                }
+            }, (err) => {
+                console.warn('Listener webhook_inbox indisponível:', err.code || err.message);
+            });
+        } catch (err) {
+            console.warn('Falha ao iniciar listener webhook_inbox:', err);
+        }
+    }
+
+    /**
+     * Encontra (ou cria, se necessário) o Cartão ou Conta correspondente ao lançamento vindo do iPhone.
+     */
+    resolveWebhookOrigin(tx) {
+        const hint = String(tx.bankHint || tx.cardLabel || '').toLowerCase().trim();
+        const last4 = String(tx.cardLast4 || '').trim();
+        const isConta = tx.entryType === 'receita' || tx.paymentChannel === 'conta';
+
+        if (isConta) {
+            if (hint) {
+                const match = this.data.contas.find(c =>
+                    String(c.nome || '').toLowerCase().includes(hint) ||
+                    String(c.banco || '').toLowerCase().includes(hint)
+                );
+                if (match) return match.id;
+            }
+            const padrao = this.data.config.webhookContaPadrao;
+            if (padrao && this.data.contas.some(c => c.id === padrao)) return padrao;
+            if (this.data.contas.length > 0) return this.data.contas[0].id;
+
+            // Se o usuário ainda não tiver nenhuma conta cadastrada, cria uma automaticamente
+            const bankName = tx.bankHint || 'Principal';
+            return this.addConta({
+                nome: `Conta ${bankName}`,
+                banco: bankName,
+                saldoInicial: 0,
+                cor: bankName === 'Nubank' ? 'purple' : (bankName === 'C6' ? 'black' : 'blue')
+            });
+        } else {
+            if (last4) {
+                const match4 = this.data.cartoes.find(c => String(c.nome || '').includes(last4));
+                if (match4) return match4.id;
+            }
+            if (hint) {
+                const match = this.data.cartoes.find(c => String(c.nome || '').toLowerCase().includes(hint));
+                if (match) return match.id;
+            }
+            const padrao = this.data.config.webhookCartaoPadrao;
+            if (padrao && this.data.cartoes.some(c => c.id === padrao)) return padrao;
+            if (this.data.cartoes.length > 0) return this.data.cartoes[0].id;
+
+            // Se o usuário ainda não tiver cartão cadastrado, cria um automaticamente
+            const cardName = tx.bankHint ? `Cartão ${tx.bankHint}` : 'Cartão Principal';
+            const newCardId = 'card_' + Date.now() + Math.random().toString(36).slice(2, 5);
+            this.data.cartoes.push({
+                id: newCardId,
+                nome: cardName,
+                limite: 5000,
+                diaFechamento: 5,
+                diaVencimento: 12,
+                fechamento: 5,
+                vencimento: 12,
+                cor: tx.bankHint === 'Nubank' ? 'purple' : (tx.bankHint === 'C6' ? 'black' : 'blue')
+            });
+            return newCardId;
+        }
+    }
+
+    ingestWebhookTransaction(tx, inboxId = null) {
+        const valorTotal = parseFloat(tx.valorTotal) || 0;
+        const parcelas = Math.max(1, parseInt(tx.parcelas, 10) || 1);
+        const valorParcela = Number.isFinite(parseFloat(tx.valorParcela)) && parseFloat(tx.valorParcela) > 0
+            ? parseFloat(tx.valorParcela)
+            : parseFloat((valorTotal / parcelas).toFixed(2));
+        const data = (typeof tx.data === 'string' && tx.data.length >= 10) ? tx.data.slice(0, 10) : localISODate();
+        const descricao = String(tx.descricao || 'Compra via iPhone').trim();
+        const categoria = String(tx.categoria || 'Outros').trim();
+        const entryType = tx.entryType === 'receita' ? 'receita' : 'despesa';
+        const paymentChannel = tx.paymentChannel === 'conta' ? 'conta' : 'cartao';
+        const origemId = tx.origemId || this.resolveWebhookOrigin({ ...tx, entryType, paymentChannel });
+
+        const valorFmt = valorTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const summary = `${descricao} (${valorFmt})`;
+
+        if (this.data.config.webhookModo === 'revisar') {
+            if (!Array.isArray(this.data.webhookPendentes)) this.data.webhookPendentes = [];
+            const exists = inboxId && this.data.webhookPendentes.some(p => p.inboxId === inboxId);
+            if (!exists) {
+                this.data.webhookPendentes.unshift({
+                    id: 'wh_' + Date.now() + Math.random().toString(36).slice(2, 6),
+                    inboxId: inboxId || null,
+                    entryType,
+                    paymentChannel,
+                    descricao,
+                    valorTotal,
+                    valorParcela,
+                    parcelas,
+                    categoria,
+                    data,
+                    origemId,
+                    bankHint: tx.bankHint || '',
+                    cardLabel: tx.cardLabel || '',
+                    rawText: tx.rawText || '',
+                    rateio: { meu: 100 }
+                });
+            }
+            return { mode: 'revisar', summary };
+        }
+
+        // Modo direto: grava imediatamente em Receitas ou Despesas
+        this._commitWebhookItem({
+            entryType,
+            paymentChannel,
+            descricao,
+            valorTotal,
+            valorParcela,
+            parcelas,
+            categoria,
+            data,
+            origemId,
+            rateio: tx.rateio || { meu: 100 }
+        });
+
+        return { mode: 'direto', summary };
+    }
+
+    _commitWebhookItem(item) {
+        if (item.entryType === 'receita') {
+            this.data.receitas.unshift({
+                id: 'rec_' + Date.now() + Math.random().toString(36).slice(2, 6),
+                desc: item.descricao,
+                valor: item.valorTotal,
+                data: item.data,
+                contaId: item.origemId,
+                fixo: false,
+                cat: item.categoria || 'Reembolso/Outros',
+                origem: 'iphone'
+            });
+        } else {
+            this.data.despesas.unshift({
+                id: 'desp_' + Date.now() + Math.random().toString(36).slice(2, 6),
+                desc: item.descricao,
+                valorTotal: item.valorTotal,
+                valorParcela: item.valorParcela,
+                parcelas: item.parcelas,
+                tipo: item.parcelas > 1 ? 'Parcelado' : 'A vista',
+                data: item.data,
+                cartaoId: item.origemId,
+                cat: item.categoria || 'Outros',
+                natureza: 'variavel',
+                rateio: item.rateio || { meu: 100 },
+                quitada: false,
+                mesQuitacao: null,
+                valoresMensais: {},
+                origem: 'iphone'
+            });
+        }
+    }
+
+    aprovarWebhookPendente(id, overrides = {}) {
+        if (!Array.isArray(this.data.webhookPendentes)) return;
+        const idx = this.data.webhookPendentes.findIndex(p => p.id === id);
+        if (idx === -1) return;
+        const item = { ...this.data.webhookPendentes[idx], ...overrides };
+        this._commitWebhookItem(item);
+        this.data.webhookPendentes.splice(idx, 1);
+        this.save();
+    }
+
+    aprovarTodosWebhookPendentes() {
+        if (!Array.isArray(this.data.webhookPendentes) || this.data.webhookPendentes.length === 0) return;
+        this.batch(() => {
+            this.data.webhookPendentes.forEach(item => this._commitWebhookItem(item));
+            this.data.webhookPendentes = [];
+        });
+    }
+
+    descartarWebhookPendente(id) {
+        if (!Array.isArray(this.data.webhookPendentes)) return;
+        this.data.webhookPendentes = this.data.webhookPendentes.filter(p => p.id !== id);
+        this.save();
+    }
+
+    regenerateWebhookToken() {
+        this.data.config.webhookToken = generateWebhookToken();
+        this.save();
+        this.flushCloud();
+        return this.data.config.webhookToken;
     }
 
     /** Executa `fn` agrupando todas as chamadas a save() em uma só gravação/renderização. */

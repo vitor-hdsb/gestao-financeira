@@ -12,6 +12,7 @@ import {
     isReceitaBeneficio
 } from './js/calculations.js';
 import { importCsv, parseInstallment } from './js/importCsv.js';
+import { parseBankNotification } from './js/notificationParser.js';
 
 global.File = class File {
     constructor(chunks, name) {
@@ -134,6 +135,40 @@ async function runTests() {
     assert.equal(parsedCsv[0].currentInstallment, 3);
     assert.equal(parsedCsv[0].rawAmount, 150);
     console.log('✓ importCsv.js passou em todos os testes');
+
+    // 10. parseBankNotification (iPhone Apple Pay & Notificações de Bancos)
+    const n1 = parseBankNotification('Compra de R$ 48,90 APROVADA em IFOOD *IFOOD BR para o cartão C6 final 1234');
+    assert.equal(n1.entryType, 'despesa');
+    assert.equal(n1.paymentChannel, 'cartao');
+    assert.equal(n1.valorTotal, 48.9);
+    assert.equal(n1.descricao, 'IFOOD *IFOOD BR');
+    assert.equal(n1.categoria, 'Alimentação');
+    assert.equal(n1.bankHint, 'C6');
+    assert.equal(n1.cardLast4, '1234');
+
+    const n2 = parseBankNotification('Compra aprovada no seu cartão Nubank de R$ 300,00 em AMAZON BR em 3x');
+    assert.equal(n2.parcelas, 3);
+    assert.equal(n2.valorTotal, 300);
+    assert.equal(n2.valorParcela, 100);
+    assert.equal(n2.bankHint, 'Nubank');
+
+    const n3 = parseBankNotification('Transferência Pix enviada de R$ 85,50 para Posto Shell');
+    assert.equal(n3.entryType, 'despesa');
+    assert.equal(n3.paymentChannel, 'conta');
+    assert.equal(n3.valorTotal, 85.5);
+    assert.equal(n3.categoria, 'Transporte');
+
+    const n4 = parseBankNotification('Você recebeu um Pix de R$ 1.500,00 de Cliente Freelance');
+    assert.equal(n4.entryType, 'receita');
+    assert.equal(n4.paymentChannel, 'conta');
+    assert.equal(n4.valorTotal, 1500);
+
+    const n5 = parseBankNotification({ merchant: 'DROGASIL', amount: 'R$ 64,20', card: 'Nubank' });
+    assert.equal(n5.valorTotal, 64.2);
+    assert.equal(n5.descricao, 'DROGASIL');
+    assert.equal(n5.categoria, 'Saúde');
+    assert.equal(n5.bankHint, 'Nubank');
+    console.log('✓ notificationParser.js (iPhone Sync) passou em todos os testes');
 
     console.log('=== TODOS OS TESTES PASSARAM COM SUCESSO! ===');
 }

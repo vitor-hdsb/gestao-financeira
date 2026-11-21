@@ -41,13 +41,15 @@ import {
     Sliders,
     AlertTriangle,
     Info,
-    Check
+    Check,
+    Smartphone
 } from 'lucide';
 import { state } from './state.js';
 import { calcEngine, valorMeu } from './calculations.js';
 import { tableRenderer } from './components/tables.js';
 import { chartRenderer } from './components/charts.js';
 import { importCsv } from './importCsv.js';
+import { parseBankNotification } from './notificationParser.js';
 import { auth, db, doc, setDoc, signInWithEmailAndPassword, onAuthStateChanged, signOut } from './firebase.js';
 import { escapeHtml, localISODate, toNumber, stripUndefined } from './utils.js';
 
@@ -87,7 +89,8 @@ const APP_ICONS = {
     Sliders,
     AlertTriangle,
     Info,
-    Check
+    Check,
+    Smartphone
 };
 
 // Disponibiliza o lucide empacotado globalmente para todos os componentes renderizarem ícones sem depender de CDN
@@ -113,7 +116,8 @@ class NexusApp {
                 document.body.appendChild(banner);
             }
             const isErr = type === 'error';
-            banner.style.background = isErr ? '#dc2626' : '#d97706';
+            const isInfo = type === 'info';
+            banner.style.background = isErr ? '#dc2626' : (isInfo ? '#0891b2' : '#d97706');
             banner.style.color = '#ffffff';
             banner.textContent = msg;
             banner.style.display = 'flex';
@@ -723,6 +727,7 @@ class NexusApp {
         if (monthSelect && monthSelect.value !== mesAtual) monthSelect.value = mesAtual;
 
         this.populateCategorias();
+        this.updateIphoneSyncBadge(data);
 
         const despRes = calcEngine.filtrarDespesas(data.despesas, mesAtual, 'ALL', 'ALL', 'ALL');
         const recRes = calcEngine.filtrarReceitas(data.receitas, mesAtual, 'ALL');
@@ -1343,6 +1348,227 @@ class NexusApp {
 
         select.innerHTML = html;
         select.value = currentActive;
+    }
+
+    // =========================================================================
+    // INTEGRAÇÃO DIRETA IPHONE (APPLE PAY & NOTIFICAÇÕES VIA WEBHOOK)
+    // =========================================================================
+
+    getIphoneWebhookUrl() {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://gestao-financeira-eta-one.vercel.app';
+        const uid = state.userId || 'SEU_UID';
+        const token = state.data.config.webhookToken || '';
+        return `${origin}/api/webhook?uid=${encodeURIComponent(uid)}&token=${encodeURIComponent(token)}`;
+    }
+
+    updateIphoneSyncBadge(data = state.data) {
+        const badge = document.getElementById('iphone-pending-badge');
+        const count = Array.isArray(data.webhookPendentes) ? data.webhookPendentes.length : 0;
+        if (badge) {
+            if (count > 0) {
+                badge.textContent = String(count);
+                badge.style.display = 'inline-block';
+            } else {
+                badge.style.display = 'none';
+            }
+        }
+        const modal = document.getElementById('modal-iphone-sync');
+        if (modal && modal.classList.contains('active')) {
+            this.renderIphoneSyncModal();
+        }
+    }
+
+    openIphoneSyncModal() {
+        this.renderIphoneSyncModal();
+        this.openModal('modal-iphone-sync');
+    }
+
+    renderIphoneSyncModal() {
+        const urlInput = document.getElementById('iphone-webhook-url');
+        if (urlInput) urlInput.value = this.getIphoneWebhookUrl();
+
+        const modoSelect = document.getElementById('iphone-webhook-modo');
+        if (modoSelect) modoSelect.value = state.data.config.webhookModo || 'direto';
+
+        const cartaoSelect = document.getElementById('iphone-webhook-cartao');
+        if (cartaoSelect) {
+            let html = `<option value="">Automático (1º cartão ou pelo nome do banco)</option>`;
+            state.data.cartoes.forEach(c => {
+                html += `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nome)}</option>`;
+            });
+            cartaoSelect.innerHTML = html;
+            cartaoSelect.value = state.data.config.webhookCartaoPadrao || '';
+        }
+
+        const contaSelect = document.getElementById('iphone-webhook-conta');
+        if (contaSelect) {
+            let html = `<option value="">Automático (1ª conta ou pelo nome do banco)</option>`;
+            state.data.contas.forEach(c => {
+                html += `<option value="${escapeHtml(c.id)}">${escapeHtml(c.banco)} - ${escapeHtml(c.nome)}</option>`;
+            });
+            contaSelect.innerHTML = html;
+            contaSelect.value = state.data.config.webhookContaPadrao || '';
+        }
+
+        // Renderiza lista de pendentes (se houver)
+        const pendingSection = document.getElementById('iphone-pending-section');
+        const pendingList = document.getElementById('iphone-pending-list');
+        const pendentes = Array.isArray(state.data.webhookPendentes) ? state.data.webhookPendentes : [];
+
+        if (pendingSection && pendingList) {
+            if (pendentes.length === 0) {
+                pendingSection.style.display = 'none';
+                pendingList.innerHTML = '';
+            } else {
+                pendingSection.style.display = 'block';
+                pendingList.innerHTML = pendentes.map(p => {
+                    const isRec = p.entryType === 'receita';
+                    const valorFmt = tableRenderer.formatCurrency(p.valorTotal);
+                    const parcBadge = p.parcelas > 1 ? ` (${p.parcelas}x de ${tableRenderer.formatCurrency(p.valorParcela)})` : '';
+                    return `
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border-radius:8px; background:rgba(0,0,0,0.4); border:1px solid rgba(255,255,255,0.08);">
+                            <div style="flex:1;">
+                                <div style="font-weight:600; font-size:13px;">
+                                    ${isRec ? '🟢 Receita' : '🔴 Despesa'}: ${escapeHtml(p.descricao)}
+                                    <span style="color:var(--text-muted); font-size:11px; margin-left:6px;">(${escapeHtml(p.categoria)})</span>
+                                </div>
+                                <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
+                                    Data: ${tableRenderer.formatDate(p.data)} ${p.bankHint ? `• Banco detectado: ${escapeHtml(p.bankHint)}` : ''}
+                                </div>
+                            </div>
+                            <div style="font-weight:700; font-size:14px;" class="${isRec ? 'emerald-text' : 'rose-text'}">
+                                ${valorFmt}${parcBadge}
+                            </div>
+                            <div style="display:flex; gap:6px;">
+                                <button class="btn btn-success btn-sm" onclick="app.aprovarItemIphone('${escapeHtml(p.id)}')">Aprovar</button>
+                                <button class="btn btn-outline btn-sm text-danger" onclick="app.descartarItemIphone('${escapeHtml(p.id)}')">Descartar</button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+    }
+
+    copyIphoneWebhookUrl() {
+        const url = this.getIphoneWebhookUrl();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(() => {
+                state.notice('✅ URL do Webhook copiada para a área de transferência!', 'info');
+            }).catch(() => {
+                prompt('Copie a URL do seu Webhook:', url);
+            });
+        } else {
+            prompt('Copie a URL do seu Webhook:', url);
+        }
+    }
+
+    regenerateIphoneToken() {
+        if (!confirm('Gerar um novo token vai invalidar a URL antiga nos Atalhos do seu iPhone (você precisará colar a nova URL lá). Continuar?')) return;
+        state.regenerateWebhookToken();
+        this.renderIphoneSyncModal();
+        state.notice('🔑 Novo token de segurança gerado e sincronizado com a nuvem!', 'info');
+    }
+
+    saveIphoneWebhookPrefs() {
+        const modo = document.getElementById('iphone-webhook-modo')?.value || 'direto';
+        const cartao = document.getElementById('iphone-webhook-cartao')?.value || '';
+        const conta = document.getElementById('iphone-webhook-conta')?.value || '';
+        state.updateConfigBatch({
+            webhookModo: modo,
+            webhookCartaoPadrao: cartao,
+            webhookContaPadrao: conta
+        });
+    }
+
+    async testarWebhookIphone() {
+        const input = document.getElementById('iphone-test-input');
+        const btn = document.getElementById('btn-iphone-test-send');
+        const resBox = document.getElementById('iphone-test-result');
+        const text = (input?.value || '').trim();
+        if (!text) {
+            alert('Digite um texto de notificação para testar.');
+            return;
+        }
+
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Enviando...';
+        }
+        if (resBox) {
+            resBox.style.display = 'block';
+            resBox.style.color = '#94a3b8';
+            resBox.textContent = 'Processando no Webhook...';
+        }
+
+        try {
+            // Garante que o token atual já foi gravado na nuvem antes do teste
+            state.flushCloud();
+
+            const url = this.getIphoneWebhookUrl();
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text })
+            });
+            const data = await response.json().catch(() => null);
+
+            if (response.ok && data && data.ok) {
+                if (resBox) {
+                    resBox.style.color = '#10b981';
+                    resBox.textContent = data.mensagem;
+                }
+            } else {
+                // Fallback local caso esteja rodando em ambiente de desenvolvimento sem /api/webhook
+                const parsed = parseBankNotification({ text });
+                if (parsed.valorTotal > 0) {
+                    state.ingestWebhookTransaction(parsed, 'local_test_' + Date.now());
+                    state.save();
+                    if (resBox) {
+                        resBox.style.color = '#10b981';
+                        resBox.textContent = `✅ Simulado com sucesso: ${parsed.descricao} — ${tableRenderer.formatCurrency(parsed.valorTotal)} (${parsed.categoria})`;
+                    }
+                    this.renderIphoneSyncModal();
+                } else if (resBox) {
+                    resBox.style.color = '#ef4444';
+                    resBox.textContent = (data && data.erro) || 'Não foi possível identificar o valor na mensagem.';
+                }
+            }
+        } catch (err) {
+            const parsed = parseBankNotification({ text });
+            if (parsed.valorTotal > 0) {
+                state.ingestWebhookTransaction(parsed, 'local_test_' + Date.now());
+                state.save();
+                if (resBox) {
+                    resBox.style.color = '#10b981';
+                    resBox.textContent = `✅ Lançado: ${parsed.descricao} — ${tableRenderer.formatCurrency(parsed.valorTotal)} (${parsed.categoria})`;
+                }
+                this.renderIphoneSyncModal();
+            } else if (resBox) {
+                resBox.style.color = '#ef4444';
+                resBox.textContent = 'Erro ao testar: ' + err.message;
+            }
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = 'Enviar Teste Real';
+            }
+        }
+    }
+
+    aprovarItemIphone(id) {
+        state.aprovarWebhookPendente(id);
+        this.renderIphoneSyncModal();
+    }
+
+    aprovarTodosIphone() {
+        state.aprovarTodosWebhookPendentes();
+        this.renderIphoneSyncModal();
+    }
+
+    descartarItemIphone(id) {
+        state.descartarWebhookPendente(id);
+        this.renderIphoneSyncModal();
     }
 }
 

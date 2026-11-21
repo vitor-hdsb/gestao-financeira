@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "firebase/auth";
-import { getFirestore, doc, setDoc, getDoc } from "firebase/firestore";
+import { getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc, onSnapshot } from "firebase/firestore";
 
 // Chaves públicas do app web Firebase (a segurança real vem das Regras do Firestore — ver firestore.rules).
 const firebaseConfig = {
@@ -22,4 +22,17 @@ try {
     console.error("Firebase não inicializado. Verifique as chaves em firebase.js", e);
 }
 
-export { auth, db, signInWithEmailAndPassword, onAuthStateChanged, signOut, doc, setDoc, getDoc };
+export {
+    auth,
+    db,
+    signInWithEmailAndPassword,
+    onAuthStateChanged,
+    signOut,
+    doc,
+    setDoc,
+    getDoc,
+    collection,
+    getDocs,
+    deleteDoc,
+    onSnapshot
+};
