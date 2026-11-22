@@ -8,6 +8,7 @@
 
 import { db, doc, setDoc, getDoc, collection, deleteDoc, onSnapshot } from './firebase.js';
 import { localISODate, localMonth, offsetMonth, shiftDateMonths, stripUndefined } from './utils.js';
+import { DEFAULT_CATEGORY_BUDGETS } from './aiAdvisor.js';
 
 const STORAGE_KEY = 'NEXUS_FINANCE_DATA_V1';
 const OWNER_KEY = 'NEXUS_FINANCE_OWNER';
@@ -34,7 +35,9 @@ function makeDefaultState() {
             webhookToken: generateWebhookToken(),
             webhookModo: 'direto', // 'direto' (lança na hora) ou 'revisar' (vai para fila de revisão/rateio)
             webhookCartaoPadrao: '',
-            webhookContaPadrao: ''
+            webhookContaPadrao: '',
+            orcamentosCategorias: { ...DEFAULT_CATEGORY_BUDGETS },
+            geminiApiKey: ''
         },
         contas: [],
         receitas: [],
@@ -65,7 +68,14 @@ function normalizeData(parsed) {
     const out = {
         ...base,
         ...src,
-        config: { ...base.config, ...(src.config || {}) },
+        config: {
+            ...base.config,
+            ...(src.config || {}),
+            orcamentosCategorias: {
+                ...DEFAULT_CATEGORY_BUDGETS,
+                ...((src.config && typeof src.config.orcamentosCategorias === 'object') ? src.config.orcamentosCategorias : {})
+            }
+        },
         beneficios: { ...base.beneficios, ...(src.beneficios || {}) },
         pessoasPorMes: (src.pessoasPorMes && typeof src.pessoasPorMes === 'object') ? src.pessoasPorMes : {}
     };

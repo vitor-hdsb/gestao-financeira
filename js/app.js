@@ -50,6 +50,7 @@ import { tableRenderer } from './components/tables.js';
 import { chartRenderer } from './components/charts.js';
 import { importCsv } from './importCsv.js';
 import { parseBankNotification } from './notificationParser.js';
+import { aiAdvisor, DEFAULT_CATEGORY_BUDGETS } from './aiAdvisor.js';
 import { auth, db, doc, setDoc, signInWithEmailAndPassword, onAuthStateChanged, signOut } from './firebase.js';
 import { escapeHtml, localISODate, toNumber, stripUndefined } from './utils.js';
 
@@ -728,6 +729,7 @@ class NexusApp {
 
         this.populateCategorias();
         this.updateIphoneSyncBadge(data);
+        this.renderAiDashboardInsights(data);
 
         const despRes = calcEngine.filtrarDespesas(data.despesas, mesAtual, 'ALL', 'ALL', 'ALL');
         const recRes = calcEngine.filtrarReceitas(data.receitas, mesAtual, 'ALL');
@@ -1607,6 +1609,249 @@ class NexusApp {
     descartarItemIphone(id) {
         state.descartarWebhookPendente(id);
         this.renderIphoneSyncModal();
+    }
+
+    // =========================================================================
+    // MÓDULO NEXUS AI ADVISOR (INSIGHTS AUTOMÁTICOS, ORÇAMENTOS & CHAT GEMINI)
+    // =========================================================================
+
+    renderAiDashboardInsights(data = state.data) {
+        const analysis = aiAdvisor.analyzeFinances(data);
+        this._lastAiAnalysis = analysis;
+
+        // 1. Score Badge
+        const scoreBadge = document.getElementById('ai-health-score-badge');
+        if (scoreBadge) {
+            scoreBadge.textContent = `Score: ${analysis.score}/100 • ${analysis.nivelSaude}`;
+            if (analysis.score >= 70) {
+                scoreBadge.style.background = 'rgba(16, 185, 129, 0.18)';
+                scoreBadge.style.color = '#34d399';
+                scoreBadge.style.borderColor = 'rgba(16, 185, 129, 0.35)';
+            } else if (analysis.score >= 50) {
+                scoreBadge.style.background = 'rgba(245, 158, 11, 0.18)';
+                scoreBadge.style.color = '#fbbf24';
+                scoreBadge.style.borderColor = 'rgba(245, 158, 11, 0.35)';
+            } else {
+                scoreBadge.style.background = 'rgba(239, 68, 68, 0.18)';
+                scoreBadge.style.color = '#f87171';
+                scoreBadge.style.borderColor = 'rgba(239, 68, 68, 0.35)';
+            }
+        }
+
+        // 2. Feed de Insights Automáticos
+        const feedEl = document.getElementById('ai-insights-feed');
+        if (feedEl) {
+            const palette = {
+                danger: { bg: 'rgba(239, 68, 68, 0.1)', border: 'rgba(239, 68, 68, 0.35)', color: '#f87171', badge: '🔴 Alerta Crítico' },
+                warn: { bg: 'rgba(245, 158, 11, 0.1)', border: 'rgba(245, 158, 11, 0.35)', color: '#fbbf24', badge: '🟡 Atenção' },
+                info: { bg: 'rgba(6, 182, 212, 0.1)', border: 'rgba(6, 182, 212, 0.35)', color: '#22d3ee', badge: '🔵 Radar IA' },
+                success: { bg: 'rgba(16, 185, 129, 0.1)', border: 'rgba(16, 185, 129, 0.35)', color: '#34d399', badge: '🟢 Positivo' }
+            };
+
+            const list = analysis.insights.slice(0, 6);
+            if (list.length === 0) {
+                feedEl.innerHTML = `
+                    <div style="padding: 12px; border-radius: 10px; background: rgba(255,255,255,0.03); font-size: 12px; color: var(--text-muted);">
+                        Nenhum alerta crítico identificado em ${escapeHtml(analysis.mesNome)}. Seus gastos estão dentro dos parâmetros esperados.
+                    </div>
+                `;
+            } else {
+                feedEl.innerHTML = list.map(ins => {
+                    const st = palette[ins.tipo] || palette.info;
+                    return `
+                        <div style="padding: 12px 14px; border-radius: 10px; background: ${st.bg}; border: 1px solid ${st.border}; display: flex; flex-direction: column; gap: 5px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                                <strong style="font-size: 12.5px; color: ${st.color};">${escapeHtml(ins.titulo)}</strong>
+                                <span style="font-size: 10px; opacity: 0.85; white-space: nowrap;">${st.badge}</span>
+                            </div>
+                            <p style="margin: 0; font-size: 11.5px; color: var(--text-secondary); line-height: 1.45;">
+                                ${escapeHtml(ins.descricao)}
+                            </p>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        // 3. Termômetro de Orçamentos por Categoria
+        const barsEl = document.getElementById('ai-category-budgets-bars');
+        const summaryEl = document.getElementById('ai-budget-total-summary');
+        if (summaryEl) {
+            const pctTotal = analysis.totalOrcamentoConfigurado > 0
+                ? ((analysis.gastoMeuMes / analysis.totalOrcamentoConfigurado) * 100).toFixed(0)
+                : 0;
+            summaryEl.textContent = `Total Meu: ${tableRenderer.formatCurrency(analysis.gastoMeuMes)} de ${tableRenderer.formatCurrency(analysis.totalOrcamentoConfigurado)} (${pctTotal}%)`;
+        }
+
+        if (barsEl) {
+            barsEl.innerHTML = analysis.categoriasStatus.map(c => {
+                const barColor = c.status === 'estourado' ? '#ef4444' : (c.status === 'alerta' ? '#f59e0b' : '#10b981');
+                const widthPct = Math.min(100, Math.max(0, c.pct));
+                return `
+                    <div style="padding: 9px 11px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.06);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; margin-bottom: 5px;">
+                            <strong style="color: var(--text-primary);">${escapeHtml(c.categoria)}</strong>
+                            <span style="color: ${barColor}; font-weight: 700;">${c.pct.toFixed(0)}%</span>
+                        </div>
+                        <div style="width: 100%; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin-bottom: 5px;">
+                            <div style="width: ${widthPct}%; height: 100%; background: ${barColor}; border-radius: 999px; transition: width 0.3s ease;"></div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-muted);">
+                            <span>Gasto: ${tableRenderer.formatCurrency(c.gasto)}</span>
+                            <span>Teto: ${tableRenderer.formatCurrency(c.orcamento)}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+
+    openAiOrcamentosModal() {
+        const container = document.getElementById('ai-orcamentos-inputs');
+        if (!container) return;
+
+        const budgets = aiAdvisor.getBudgets(state.data.config);
+        const allCats = new Set([
+            ...Object.keys(DEFAULT_CATEGORY_BUDGETS),
+            ...Object.keys(budgets),
+            ...(state.data.despesas || []).map(d => d.cat || 'Outros')
+        ]);
+
+        container.innerHTML = Array.from(allCats).map(cat => {
+            const val = Number(budgets[cat]) || 0;
+            return `
+                <div class="form-group">
+                    <label>${escapeHtml(cat)} (R$ / mês)</label>
+                    <input type="number" class="form-input ai-budget-cat-input" data-cat="${escapeHtml(cat)}" step="50" min="0" value="${val}">
+                </div>
+            `;
+        }).join('');
+
+        this.openModal('modal-ai-orcamentos');
+    }
+
+    autoSugerirOrcamentosIA() {
+        const analysis = aiAdvisor.analyzeFinances(state.data);
+        const inputs = document.querySelectorAll('.ai-budget-cat-input');
+        inputs.forEach(inp => {
+            const cat = inp.getAttribute('data-cat');
+            const st = analysis.categoriasStatus.find(c => c.categoria === cat);
+            const gastoAtual = st ? st.gasto : 0;
+            const padrao = DEFAULT_CATEGORY_BUDGETS[cat] || 400;
+            // Sugere o gasto atual com +15% de margem (arredondado para múltiplo de 50) ou o padrão
+            const sugerido = gastoAtual > 0
+                ? Math.max(100, Math.ceil((gastoAtual * 1.15) / 50) * 50)
+                : padrao;
+            inp.value = sugerido;
+        });
+        state.notice('✨ Metas calibradas com base nos seus gastos atuais (+15% de margem). Clique em "Salvar Metas" para aplicar!', 'info');
+    }
+
+    saveAiOrcamentos() {
+        const novos = {};
+        document.querySelectorAll('.ai-budget-cat-input').forEach(inp => {
+            const cat = inp.getAttribute('data-cat');
+            const val = Math.max(0, parseFloat(inp.value) || 0);
+            if (cat) novos[cat] = val;
+        });
+        state.updateConfig('orcamentosCategorias', novos);
+        this.closeModal('modal-ai-orcamentos');
+        state.notice('🎯 Metas de orçamento por categoria atualizadas!', 'info');
+    }
+
+    formatAiMarkdown(text) {
+        const safe = escapeHtml(String(text || ''));
+        return safe
+            .replace(/\*\*(.+?)\*\*/g, '<strong style="color:#f8fafc;">$1</strong>')
+            .replace(/\*(.+?)\*/g, '<em>$1</em>')
+            .replace(/`(.+?)`/g, '<code style="background:rgba(255,255,255,0.1); padding:1px 5px; border-radius:4px;">$1</code>')
+            .replace(/\n/g, '<br>');
+    }
+
+    appendAiChatMessage(role, text, badge = '') {
+        const historyEl = document.getElementById('ai-chat-history');
+        if (!historyEl) return;
+
+        const isUser = role === 'user';
+        const msgDiv = document.createElement('div');
+        msgDiv.style.cssText = isUser
+            ? 'align-self: flex-end; max-width: 82%; padding: 10px 14px; border-radius: 12px 12px 2px 12px; background: rgba(147, 51, 234, 0.28); border: 1px solid rgba(168, 85, 247, 0.45); color: #f8fafc;'
+            : 'align-self: flex-start; max-width: 92%; padding: 12px 14px; border-radius: 12px 12px 12px 2px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #e2e8f0;';
+
+        const headerHtml = !isUser
+            ? `<div style="font-size:11px; font-weight:700; color:#c084fc; margin-bottom:4px;">✨ Nexus AI Advisor ${badge ? `<span style="font-weight:400; opacity:0.75;">• ${escapeHtml(badge)}</span>` : ''}</div>`
+            : '';
+
+        msgDiv.innerHTML = `${headerHtml}<div>${this.formatAiMarkdown(text)}</div>`;
+        historyEl.appendChild(msgDiv);
+        historyEl.scrollTop = historyEl.scrollHeight;
+    }
+
+    openAiAdvisorModal() {
+        const keyInput = document.getElementById('ai-gemini-key-input');
+        if (keyInput) keyInput.value = state.data.config.geminiApiKey || '';
+
+        const historyEl = document.getElementById('ai-chat-history');
+        if (historyEl && historyEl.children.length === 0) {
+            const initialDiagnosis = aiAdvisor.answerLocalQuestion('diagnóstico geral', state.data, this._lastAiAnalysis);
+            this.appendAiChatMessage('assistant', initialDiagnosis, 'Análise Instantânea');
+        }
+        this.openModal('modal-ai-advisor');
+    }
+
+    saveGeminiApiKey() {
+        const keyInput = document.getElementById('ai-gemini-key-input');
+        const key = (keyInput?.value || '').trim();
+        state.updateConfig('geminiApiKey', key);
+        state.flushCloud();
+        state.notice(key ? '🔑 Chave Google Gemini salva e sincronizada na sua conta!' : 'Chave Gemini removida (usando motor analítico local).', 'info');
+    }
+
+    sendAiChatInput() {
+        const inp = document.getElementById('ai-chat-input');
+        const q = (inp?.value || '').trim();
+        if (!q) return;
+        inp.value = '';
+        this.askNexusAi(q);
+    }
+
+    async askNexusAi(question) {
+        this.appendAiChatMessage('user', question);
+        const btn = document.getElementById('btn-ai-chat-send');
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Analisando...';
+        }
+
+        const analysis = aiAdvisor.analyzeFinances(state.data);
+        const apiKey = (state.data.config.geminiApiKey || '').trim();
+
+        try {
+            if (apiKey) {
+                const context = aiAdvisor.buildAiPromptContext(state.data, analysis);
+                const res = await fetch('/api/ai-advisor', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ question, context, apiKey })
+                });
+                const json = await res.json().catch(() => null);
+                if (json && json.ok && json.resposta) {
+                    this.appendAiChatMessage('assistant', json.resposta, `Google ${json.model || 'Gemini'}`);
+                    return;
+                }
+            }
+            // Motor Analítico Local Instantâneo
+            const localReply = aiAdvisor.answerLocalQuestion(question, state.data, analysis);
+            this.appendAiChatMessage('assistant', localReply, 'Motor Analítico Nexus');
+        } catch (_) {
+            const localReply = aiAdvisor.answerLocalQuestion(question, state.data, analysis);
+            this.appendAiChatMessage('assistant', localReply, 'Motor Analítico Nexus');
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = 'Perguntar';
+            }
+        }
     }
 }
 

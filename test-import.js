@@ -13,6 +13,7 @@ import {
 } from './js/calculations.js';
 import { importCsv, parseInstallment } from './js/importCsv.js';
 import { parseBankNotification } from './js/notificationParser.js';
+import { aiAdvisor } from './js/aiAdvisor.js';
 
 global.File = class File {
     constructor(chunks, name) {
@@ -216,6 +217,62 @@ async function runTests() {
     assert.equal(n9.cardLast4, '8431');
     assert.equal(n9.descricao, 'FABIANA GONCALV');
     console.log('✓ notificationParser.js (iPhone Sync + Notificações Nativas iOS) passou em todos os testes');
+
+    // 11. Testes do Motor Nexus AI Advisor (aiAdvisor.js)
+    const mockStateForAi = {
+        config: {
+            mesAtual: '2026-11',
+            orcamentosCategorias: { 'Alimentação': 500, 'Moradia': 1000 }
+        },
+        contas: [{ id: 'c1', nome: 'Itaú', banco: 'Itaú', saldoInicial: 2000 }],
+        cartoes: [{ id: 'card1', nome: 'Santander', limite: 5000 }],
+        receitas: [{ id: 'r1', desc: 'Salário', valor: 6000, data: '2026-11-05', contaId: 'c1', fixo: true }],
+        despesas: [
+            {
+                id: 'd1',
+                desc: 'Supermercado Casa',
+                valorTotal: 1000,
+                valorParcela: 1000,
+                parcelas: 1,
+                tipo: 'A vista',
+                data: '2026-11-10',
+                cartaoId: 'card1',
+                cat: 'Alimentação',
+                natureza: 'variavel',
+                rateio: { meu: 40, Rafael: 60 } // Meu = 400 (80% da meta de 500 -> status 'alerta'), Rafael = 600
+            },
+            {
+                id: 'd2',
+                desc: 'Restaurante Individual',
+                valorTotal: 200,
+                valorParcela: 200,
+                parcelas: 1,
+                tipo: 'A vista',
+                data: '2026-11-12',
+                cartaoId: 'card1',
+                cat: 'Alimentação',
+                natureza: 'variavel',
+                rateio: { meu: 100 } // Soma Meu em Alimentação = 600 (> 500 -> status 'estourado')
+            }
+        ],
+        investimentos: [],
+        beneficios: { vaCarga: 800, vrCarga: 1000, diasUteis: 22, diasPassados: 10 },
+        vavrGastos: []
+    };
+
+    const aiRes = aiAdvisor.analyzeFinances(mockStateForAi);
+    assert.equal(aiRes.gastoMeuMes, 600, 'Gasto próprio Meu deve ser 400 + 200 = 600');
+    assert.equal(aiRes.totalTerceiros, 600, 'Total terceiros (Rafael) deve ser 600');
+    const alimStatus = aiRes.categoriasStatus.find(c => c.categoria === 'Alimentação');
+    assert.equal(alimStatus.status, 'estourado', 'Alimentação (600 vs teto 500) deve estar com status estourado');
+    assert.equal(alimStatus.excesso, 100, 'Excesso em Alimentação deve ser R$ 100');
+    assert.ok(aiRes.insights.some(i => i.tipo === 'danger' && i.titulo.includes('Alimentação')), 'Deve gerar insight de estouro em Alimentação');
+
+    const simReply = aiAdvisor.answerLocalQuestion('Posso comprar algo de R$ 1.200 em 6x?', mockStateForAi, aiRes);
+    assert.ok(simReply.includes('R$ 200,00') || simReply.includes('200,00'), 'Simulador do chat deve calcular parcela de R$ 200,00');
+    const rafaelReply = aiAdvisor.answerLocalQuestion('Quanto o Rafael deve no rateio?', mockStateForAi, aiRes);
+    assert.ok(rafaelReply.includes('Rafael') && rafaelReply.includes('600,00'), 'Consultor deve responder o valor exato do rateio de Rafael');
+    console.log('✓ aiAdvisor.js (Nexus AI Advisor) passou em todos os testes');
 
     console.log('=== TODOS OS TESTES PASSARAM COM SUCESSO! ===');
 }
