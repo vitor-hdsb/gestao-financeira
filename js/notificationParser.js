@@ -70,7 +70,7 @@ export function parseCurrencyNumber(raw) {
     if (typeof raw === 'number') return Number.isFinite(raw) ? Math.abs(raw) : 0;
     if (!raw) return 0;
     let s = String(raw).trim();
-    const m = s.match(/(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,3}(?:,\d{3})+\.\d{1,2}|\d+[.,]\d{1,2}|\d+)/);
+    const m = s.match(/(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+[.,]\d{1,2}|\d+)/);
     if (!m) return 0;
     s = m[1];
     if (s.includes(',') && s.includes('.')) {
@@ -81,6 +81,9 @@ export function parseCurrencyNumber(raw) {
         }
     } else if (s.includes(',')) {
         s = s.replace(',', '.');
+    } else if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
+        // Ex.: "1.200" ou "15.000" em formato brasileiro sem centavos
+        s = s.replace(/\./g, '');
     }
     const n = parseFloat(s);
     return Number.isFinite(n) ? Math.abs(n) : 0;
