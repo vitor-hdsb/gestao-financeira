@@ -772,8 +772,8 @@ class NexusApp {
             }
             
             detalhesGastosHtml += `
-                <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                    <span class="text-secondary" style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 5px;">${escapeHtml(nomeCartao)} ${tipoCartao ? `(${tipoCartao})` : ''}</span>
+                <div style="display: flex; justify-content: space-between; font-size: 13px; margin-top: 3px;">
+                    <span class="text-secondary" style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 8px;">${escapeHtml(nomeCartao)} ${tipoCartao ? `(${tipoCartao})` : ''}</span>
                     <strong class="rose-text">${tableRenderer.formatCurrency(val)}</strong>
                 </div>
             `;
@@ -808,16 +808,16 @@ class NexusApp {
             const totalDono = detalhesRateio[dono].reduce((sum, item) => sum + item.val, 0);
             
             const itensHtml = detalhesRateio[dono].map(item => 
-                `<div style="display: flex; justify-content: space-between; font-size: 11px; margin-top: 6px; border-bottom: 1px dashed rgba(255,255,255,0.1); padding-bottom: 4px;">
-                    <span class="text-secondary" style="flex: 1; max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 10px;" title="${escapeHtml(item.desc)}">${escapeHtml(item.desc)}</span>
-                    <span class="text-primary font-medium">${tableRenderer.formatCurrency(item.val)}</span>
+                `<div style="display: flex; justify-content: space-between; font-size: 13px; margin-top: 7px; border-bottom: 1px dashed rgba(255,255,255,0.12); padding-bottom: 5px;">
+                    <span class="text-secondary" style="flex: 1; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 12px;" title="${escapeHtml(item.desc)}">${escapeHtml(item.desc)}</span>
+                    <span class="text-primary font-semibold">${tableRenderer.formatCurrency(item.val)}</span>
                 </div>`
             ).join('');
             
-            rateiosHtml += `<div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); padding: 10px 14px; border-radius: 8px; min-width: 220px;">
-                <div style="display: flex; justify-content: space-between; margin-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 6px;">
-                    <span class="text-secondary font-bold uppercase text-xs" style="letter-spacing: 0.5px;">${escapeHtml(dono)}</span> 
-                    <strong class="text-primary" style="font-size: 14px;">${tableRenderer.formatCurrency(totalDono)}</strong>
+            rateiosHtml += `<div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); padding: 14px 18px; border-radius: 12px; min-width: 250px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 8px;">
+                    <span class="text-secondary font-bold uppercase" style="font-size: 13px; letter-spacing: 0.5px;">${escapeHtml(dono)}</span> 
+                    <strong class="text-primary" style="font-size: 16px;">${tableRenderer.formatCurrency(totalDono)}</strong>
                 </div>
                 ${itensHtml}
             </div>`;
@@ -1651,7 +1651,7 @@ class NexusApp {
             const list = analysis.insights.slice(0, 6);
             if (list.length === 0) {
                 feedEl.innerHTML = `
-                    <div style="padding: 12px; border-radius: 10px; background: rgba(255,255,255,0.03); font-size: 12px; color: var(--text-muted);">
+                    <div style="padding: 16px; border-radius: 12px; background: rgba(255,255,255,0.03); font-size: 14px; color: var(--text-secondary);">
                         Nenhum alerta crítico identificado em ${escapeHtml(analysis.mesNome)}. Seus gastos estão dentro dos parâmetros esperados.
                     </div>
                 `;
@@ -1659,12 +1659,12 @@ class NexusApp {
                 feedEl.innerHTML = list.map(ins => {
                     const st = palette[ins.tipo] || palette.info;
                     return `
-                        <div style="padding: 12px 14px; border-radius: 10px; background: ${st.bg}; border: 1px solid ${st.border}; display: flex; flex-direction: column; gap: 5px;">
-                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                                <strong style="font-size: 12.5px; color: ${st.color};">${escapeHtml(ins.titulo)}</strong>
-                                <span style="font-size: 10px; opacity: 0.85; white-space: nowrap;">${st.badge}</span>
+                        <div style="padding: 16px 18px; border-radius: 12px; background: ${st.bg}; border: 1px solid ${st.border}; display: flex; flex-direction: column; gap: 8px;">
+                            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
+                                <strong style="font-size: 14.5px; color: ${st.color}; line-height: 1.35;">${escapeHtml(ins.titulo)}</strong>
+                                <span style="font-size: 11.5px; font-weight: 600; opacity: 0.9; white-space: nowrap;">${st.badge}</span>
                             </div>
-                            <p style="margin: 0; font-size: 11.5px; color: var(--text-secondary); line-height: 1.45;">
+                            <p style="margin: 0; font-size: 13.5px; color: var(--text-primary); opacity: 0.9; line-height: 1.55;">
                                 ${escapeHtml(ins.descricao)}
                             </p>
                         </div>
@@ -1688,22 +1688,72 @@ class NexusApp {
                 const barColor = c.status === 'estourado' ? '#ef4444' : (c.status === 'alerta' ? '#f59e0b' : '#10b981');
                 const widthPct = Math.min(100, Math.max(0, c.pct));
                 return `
-                    <div style="padding: 9px 11px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.06);">
-                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; margin-bottom: 5px;">
+                    <div style="padding: 14px 16px; border-radius: 12px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.08);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 14px; margin-bottom: 8px;">
                             <strong style="color: var(--text-primary);">${escapeHtml(c.categoria)}</strong>
-                            <span style="color: ${barColor}; font-weight: 700;">${c.pct.toFixed(0)}%</span>
+                            <span style="color: ${barColor}; font-weight: 800; font-size: 14px;">${c.pct.toFixed(0)}%</span>
                         </div>
-                        <div style="width: 100%; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin-bottom: 5px;">
+                        <div style="width: 100%; height: 9px; border-radius: 999px; background: rgba(255,255,255,0.1); overflow: hidden; margin-bottom: 8px;">
                             <div style="width: ${widthPct}%; height: 100%; background: ${barColor}; border-radius: 999px; transition: width 0.3s ease;"></div>
                         </div>
-                        <div style="display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-muted);">
-                            <span>Gasto: ${tableRenderer.formatCurrency(c.gasto)}</span>
+                        <div style="display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-secondary);">
+                            <span>Gasto: <strong style="color:var(--text-primary);">${tableRenderer.formatCurrency(c.gasto)}</strong></span>
                             <span>Teto: ${tableRenderer.formatCurrency(c.orcamento)}</span>
                         </div>
                     </div>
                 `;
             }).join('');
         }
+
+        this.renderConfiguracoesPage(data);
+    }
+
+    renderConfiguracoesPage(data = state.data) {
+        const budgets = aiAdvisor.getBudgets(data.config);
+        const allCats = new Set([
+            ...Object.keys(DEFAULT_CATEGORY_BUDGETS),
+            ...Object.keys(budgets),
+            ...(data.despesas || []).map(d => d.cat || 'Outros')
+        ]);
+
+        const htmlInputs = Array.from(allCats).map(cat => {
+            const val = Number(budgets[cat]) || 0;
+            return `
+                <div class="form-group">
+                    <label>${escapeHtml(cat)} (R$ / mês)</label>
+                    <input type="number" class="form-input ai-budget-cat-input" data-cat="${escapeHtml(cat)}" step="50" min="0" value="${val}">
+                </div>
+            `;
+        }).join('');
+
+        const cfgContainer = document.getElementById('config-orcamentos-inputs');
+        if (cfgContainer && !cfgContainer.contains(document.activeElement)) {
+            cfgContainer.innerHTML = htmlInputs;
+        }
+
+        const vaInput = document.getElementById('cfg-va-carga');
+        if (vaInput && document.activeElement !== vaInput) vaInput.value = data.beneficios?.vaCarga ?? 800;
+        const vrInput = document.getElementById('cfg-vr-carga');
+        if (vrInput && document.activeElement !== vrInput) vrInput.value = data.beneficios?.vrCarga ?? 1000;
+        const gemInput = document.getElementById('cfg-gemini-key');
+        if (gemInput && document.activeElement !== gemInput) gemInput.value = data.config?.geminiApiKey || '';
+    }
+
+    saveBeneficiosFromConfigPage() {
+        const va = parseFloat(document.getElementById('cfg-va-carga')?.value);
+        const vr = parseFloat(document.getElementById('cfg-vr-carga')?.value);
+        const patch = {};
+        if (Number.isFinite(va) && va >= 0) patch.vaCarga = va;
+        if (Number.isFinite(vr) && vr >= 0) patch.vrCarga = vr;
+        state.updateBeneficiosConfig(patch);
+        state.notice('✅ Cargas de VA / VR atualizadas!', 'info');
+    }
+
+    saveGeminiKeyFromConfigPage() {
+        const key = (document.getElementById('cfg-gemini-key')?.value || '').trim();
+        state.updateConfig('geminiApiKey', key);
+        state.flushCloud();
+        state.notice(key ? '🔑 Chave Google Gemini salva com sucesso!' : 'Chave Gemini removida.', 'info');
     }
 
     openAiOrcamentosModal() {

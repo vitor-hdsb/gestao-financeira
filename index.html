@@ -45,6 +45,7 @@
                 <button class="tab-btn" data-tab="despesas"><i data-lucide="shopping-cart"></i> Despesas</button>
                 <button class="tab-btn" data-tab="receitas"><i data-lucide="trending-up"></i> Receitas</button>
                 <button class="tab-btn" data-tab="previsibilidade"><i data-lucide="calendar-clock"></i> Previsibilidade</button>
+                <button class="tab-btn" data-tab="configuracoes"><i data-lucide="settings"></i> Configurações</button>
             </nav>
 
             <div class="nav-actions">
@@ -124,36 +125,36 @@
                     </div>
                 </div>
 
-                <div class="glass mb-4" style="padding: 15px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; border-left: 4px solid var(--primary-color);">
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <div class="kpi-icon text-secondary" style="background: rgba(255,255,255,0.05);"><i data-lucide="users"></i></div>
+                <div class="glass mb-4" style="padding: 20px 24px; border-radius: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; border-left: 4px solid var(--accent-cyan);">
+                    <div style="display: flex; align-items: center; gap: 14px;">
+                        <div class="kpi-icon text-secondary" style="width: 52px; height: 52px; background: rgba(255,255,255,0.06);"><i data-lucide="users"></i></div>
                         <div>
-                            <span class="kpi-label" style="font-size: 13px;">A Receber de Terceiros (Rateios do Mês)</span>
-                            <div class="kpi-value text-secondary" id="kpi-rateios-terceiros" style="font-size: 1.25rem;">R$ 0,00</div>
+                            <span class="kpi-label" style="font-size: 0.96rem;">A Receber de Terceiros (Rateios do Mês)</span>
+                            <div class="kpi-value text-secondary" id="kpi-rateios-terceiros" style="font-size: 1.55rem;">R$ 0,00</div>
                         </div>
                     </div>
-                    <div id="kpi-rateios-detalhes" style="display: flex; gap: 15px; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start;">
+                    <div id="kpi-rateios-detalhes" style="display: flex; gap: 14px; flex-wrap: wrap; justify-content: flex-end; align-items: center;">
                     </div>
                 </div>
 
                 <!-- NEXUS AI ADVISOR: FEED DE INSIGHTS AUTOMÁTICOS & ORÇAMENTOS POR CATEGORIA -->
-                <div class="glass mb-4" style="padding: 18px 20px; border-radius: 14px; border: 1px solid rgba(168, 85, 247, 0.35); background: linear-gradient(135deg, rgba(168, 85, 247, 0.08) 0%, rgba(15, 23, 42, 0.65) 100%);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px;">
-                        <div style="display: flex; align-items: center; gap: 12px;">
-                            <div style="width: 40px; height: 40px; border-radius: 10px; background: rgba(168, 85, 247, 0.2); border: 1px solid rgba(168, 85, 247, 0.4); display: flex; align-items: center; justify-content: center; font-size: 18px;">
+                <div class="glass mb-4" style="padding: 24px 28px; border-radius: 18px; border: 1px solid rgba(168, 85, 247, 0.35); background: linear-gradient(135deg, rgba(168, 85, 247, 0.08) 0%, rgba(15, 23, 42, 0.72) 100%);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 18px;">
+                        <div style="display: flex; align-items: center; gap: 14px;">
+                            <div style="width: 46px; height: 46px; border-radius: 12px; background: rgba(168, 85, 247, 0.2); border: 1px solid rgba(168, 85, 247, 0.4); display: flex; align-items: center; justify-content: center; font-size: 20px;">
                                 ✨
                             </div>
                             <div>
-                                <div style="display: flex; align-items: center; gap: 10px;">
-                                    <h4 style="margin: 0; font-size: 1rem; font-weight: 700;">Nexus AI Advisor — Insights &amp; Alertas</h4>
-                                    <span id="ai-health-score-badge" class="badge" style="font-size: 11px; padding: 3px 10px; border-radius: 999px; background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);">Score: --/100</span>
+                                <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                                    <h4 style="margin: 0; font-size: 1.2rem; font-weight: 700;">Nexus AI Advisor — Insights &amp; Alertas</h4>
+                                    <span id="ai-health-score-badge" class="badge" style="font-size: 0.85rem; padding: 4px 12px; border-radius: 999px; background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);">Score: --/100</span>
                                 </div>
-                                <span style="font-size: 12px; color: var(--text-muted);">Monitoramento automático de tetos de orçamento, ritmo de gastos, rateios e risco futuro</span>
+                                <span style="font-size: 0.92rem; color: var(--text-secondary);">Monitoramento automático de tetos de orçamento, ritmo de gastos, rateios e risco futuro</span>
                             </div>
                         </div>
-                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                            <button class="btn btn-outline btn-sm" onclick="app.openAiOrcamentosModal()">
-                                <i data-lucide="sliders"></i> Metas por Categoria
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <button class="btn btn-outline btn-sm" onclick="app.switchTab('configuracoes')">
+                                <i data-lucide="settings"></i> Configurar Metas &amp; Cartões
                             </button>
                             <button class="btn btn-primary btn-sm" style="background: linear-gradient(135deg, #9333ea, #6366f1); border: none;" onclick="app.openAiAdvisorModal()">
                                 <i data-lucide="zap"></i> Perguntar ao Consultor IA
@@ -162,15 +163,15 @@
                     </div>
 
                     <!-- Cards de Insights Automáticos -->
-                    <div id="ai-insights-feed" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin-bottom: 14px;"></div>
+                    <div id="ai-insights-feed" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; margin-bottom: 20px;"></div>
 
                     <!-- Termômetro de Orçamentos por Categoria (Apenas parte "Meu") -->
-                    <div style="padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.08);">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                            <span style="font-size: 12px; font-weight: 600; color: var(--text-secondary);">🎯 Consumo do Orçamento por Categoria (Sua parte real "Meu")</span>
-                            <span id="ai-budget-total-summary" style="font-size: 11px; color: var(--text-muted);"></span>
+                    <div style="padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                            <span style="font-size: 0.96rem; font-weight: 600; color: var(--text-primary);">🎯 Consumo do Orçamento por Categoria (Sua parte real "Meu")</span>
+                            <span id="ai-budget-total-summary" style="font-size: 0.9rem; color: var(--text-secondary); font-weight: 600;"></span>
                         </div>
-                        <div id="ai-category-budgets-bars" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px;"></div>
+                        <div id="ai-category-budgets-bars" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px;"></div>
                     </div>
                 </div>
 
@@ -212,18 +213,6 @@
                         </div>
                     </div>
                 </div>
-
-                <div class="cards-section-header mt-4">
-                    <h3>Contas & Carteiras</h3>
-                    <button class="btn btn-sm btn-outline" onclick="app.openModal('modal-conta')"><i data-lucide="plus"></i> Nova Conta</button>
-                </div>
-                <div id="contas-container" class="contas-grid"></div>
-
-                <div class="cards-section-header mt-4">
-                    <h3>Cartões de Crédito</h3>
-                    <button class="btn btn-sm btn-outline" onclick="app.openModal('modal-cartao')"><i data-lucide="plus"></i> Novo Cartão</button>
-                </div>
-                <div id="cards-container" class="credit-cards-grid"></div>
 
                 <div class="charts-grid mb-4">
                     <div class="chart-card glass col-span-2">
@@ -279,7 +268,7 @@
                         <button class="btn btn-sm btn-primary" onclick="app.openModal('modal-vavr')">Registrar Gasto</button>
                     </div>
                     
-                    <div class="benefit-stats my-4">
+                    <div class="grid-2-cols my-4">
                         <div class="benefit-card glass">
                             <div class="benefit-header">
                                 <div class="benefit-icon bg-cyan-glow"><i data-lucide="shopping-cart"></i></div>
@@ -528,6 +517,103 @@
                         <h4>Projeção Mês a Mês da Sobra Líquida</h4>
                     </div>
                     <div class="chart-container"><canvas id="chartPrevisibilidade"></canvas></div>
+                </div>
+            </section>
+
+            <!-- CONFIGURAÇÕES (CONTAS, CARTÕES, METAS IA & INTEGRAÇÕES) -->
+            <section id="tab-configuracoes" class="tab-pane">
+                <div class="section-header">
+                    <div>
+                        <h2>Configurações &amp; Cadastros</h2>
+                        <p class="subtitle">Gerencie suas contas bancárias, cartões de crédito, metas de orçamento monitoradas pela IA e integrações.</p>
+                    </div>
+                </div>
+
+                <!-- 1. CONTAS CORRENTES & CARTEIRAS -->
+                <div class="table-section glass mb-4">
+                    <div class="table-toolbar">
+                        <div>
+                            <h4>Contas Correntes &amp; Carteiras</h4>
+                            <span style="font-size: 0.92rem; color: var(--text-secondary);">Contas utilizadas para saldo disponível, Pix, débitos e entradas de receita.</span>
+                        </div>
+                        <button class="btn btn-primary btn-sm" onclick="app.openModal('modal-conta')"><i data-lucide="plus"></i> Nova Conta</button>
+                    </div>
+                    <div id="contas-container" class="contas-grid" style="margin-bottom: 0;"></div>
+                </div>
+
+                <!-- 2. CARTÕES DE CRÉDITO -->
+                <div class="table-section glass mb-4">
+                    <div class="table-toolbar">
+                        <div>
+                            <h4>Cartões de Crédito</h4>
+                            <span style="font-size: 0.92rem; color: var(--text-secondary);">Gerencie limites, datas de fechamento/vencimento e acompanhe a fatura atual de cada cartão.</span>
+                        </div>
+                        <button class="btn btn-primary btn-sm" onclick="app.openModal('modal-cartao')"><i data-lucide="plus"></i> Novo Cartão</button>
+                    </div>
+                    <div id="cards-container" class="credit-cards-grid" style="margin-bottom: 0;"></div>
+                </div>
+
+                <!-- 3. METAS DE ORÇAMENTO POR CATEGORIA (NEXUS AI) -->
+                <div class="table-section glass mb-4">
+                    <div class="table-toolbar">
+                        <div>
+                            <h4>🎯 Metas de Orçamento Mensal por Categoria (Nexus AI)</h4>
+                            <span style="font-size: 0.92rem; color: var(--text-secondary);">Defina o teto máximo (R$) da sua parte própria ("Meu") por categoria. A IA emite alertas ao atingir 80% e 100%.</span>
+                        </div>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <button class="btn btn-outline btn-sm" onclick="app.autoSugerirOrcamentosIA()">✨ Sugerir pelo Meu Histórico</button>
+                            <button class="btn btn-success btn-sm" onclick="app.saveAiOrcamentos()">Salvar Metas de Orçamento</button>
+                        </div>
+                    </div>
+                    <div id="config-orcamentos-inputs" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));"></div>
+                </div>
+
+                <!-- 4. BENEFÍCIOS (VA/VR), INTEGRAÇÃO IPHONE & BACKUP -->
+                <div class="grid-2-cols mb-4">
+                    <div class="table-section glass" style="margin-bottom: 0;">
+                        <div class="table-toolbar">
+                            <div>
+                                <h4>Parâmetros de Benefícios &amp; IA</h4>
+                                <span style="font-size: 0.92rem; color: var(--text-secondary);">Carga mensal de VA/VR e chave opcional do Google Gemini AI.</span>
+                            </div>
+                        </div>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label>Carga Mensal Vale Alimentação (VA)</label>
+                                <input type="number" id="cfg-va-carga" class="form-input" step="10" onchange="app.saveBeneficiosFromConfigPage()">
+                            </div>
+                            <div class="form-group">
+                                <label>Carga Mensal Vale Refeição (VR)</label>
+                                <input type="number" id="cfg-vr-carga" class="form-input" step="10" onchange="app.saveBeneficiosFromConfigPage()">
+                            </div>
+                            <div class="form-group" style="grid-column: span 2;">
+                                <label>Chave Google Gemini AI (Opcional — para Chat Generativo Avançado)</label>
+                                <div style="display: flex; gap: 10px;">
+                                    <input type="password" id="cfg-gemini-key" class="form-input" placeholder="AIzaSy...">
+                                    <button class="btn btn-outline btn-sm" onclick="app.saveGeminiKeyFromConfigPage()">Salvar Chave</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="table-section glass" style="margin-bottom: 0;">
+                        <div class="table-toolbar">
+                            <div>
+                                <h4>Integrações &amp; Segurança de Dados</h4>
+                                <span style="font-size: 0.92rem; color: var(--text-secondary);">Conexão com Atalhos do iPhone (Apple Pay / Notificações) e cópias de segurança.</span>
+                            </div>
+                        </div>
+                        <div style="display: flex; flex-direction: column; gap: 14px;">
+                            <button class="btn btn-outline" style="justify-content: flex-start; border-color: var(--accent-cyan); color: var(--accent-cyan);" onclick="app.openIphoneSyncModal()">
+                                <i data-lucide="smartphone"></i> Configurar Integração iPhone Sync (Webhook &amp; Finais de Cartão)
+                            </button>
+                            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                                <button class="btn btn-outline btn-sm" onclick="document.getElementById('export-json').click()"><i data-lucide="download"></i> Exportar Backup (JSON)</button>
+                                <button class="btn btn-outline btn-sm" onclick="document.getElementById('import-json').click()"><i data-lucide="upload"></i> Restaurar Backup (JSON)</button>
+                                <button class="btn btn-outline btn-sm" onclick="document.getElementById('export-csv').click()"><i data-lucide="file-down"></i> Exportar Relatório CSV</button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </section>
         </main>
