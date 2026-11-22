@@ -580,13 +580,13 @@
                         <div class="table-toolbar">
                             <div>
                                 <h4>Integrações, Importação &amp; Conta</h4>
-                                <span style="font-size: 0.92rem; color: var(--text-secondary);">Conexão com iPhone (Apple Pay / Notificações), importação de extratos CSV, backups e sessão.</span>
+                                <span style="font-size: 0.92rem; color: var(--text-secondary);">Conexão com Celular (iPhone / iOS &amp; Android), importação de extratos CSV, backups e sessão.</span>
                             </div>
                         </div>
                         <div style="display: flex; flex-direction: column; gap: 14px;">
                             <div style="display: flex; gap: 12px; flex-wrap: wrap;">
                                 <button id="btn-iphone-sync" class="btn btn-outline btn-sm" style="position: relative; border-color: var(--accent-cyan); color: var(--accent-cyan);" onclick="app.openIphoneSyncModal()">
-                                    <i data-lucide="smartphone"></i> Integração iPhone Sync (Webhook &amp; Finais)
+                                    <i data-lucide="smartphone"></i> Integração Celular: iPhone &amp; Android (Webhook)
                                     <span id="iphone-pending-badge" style="display:none; position:absolute; top:-6px; right:-6px; background:#ef4444; color:#fff; font-size:10px; font-weight:700; border-radius:999px; padding:1px 6px; min-width:18px; text-align:center;">0</span>
                                 </button>
                                 <button id="import-csv" class="btn btn-outline btn-sm"><i data-lucide="file-up"></i> Importar Extrato CSV</button>
@@ -979,11 +979,11 @@
         </div>
     </div>
 
-    <!-- MODAL IPHONE SYNC (APPLE PAY & NOTIFICAÇÕES) -->
+    <!-- MODAL MOBILE SYNC (IPHONE & ANDROID) -->
     <div id="modal-iphone-sync" class="modal-overlay">
-        <div class="modal-card glass" style="max-width: 820px; max-height: 92vh; overflow-y: auto;">
+        <div class="modal-card glass" style="max-width: 850px; max-height: 92vh; overflow-y: auto;">
             <div class="modal-header">
-                <h3><i data-lucide="smartphone"></i> Integração Direta iPhone (Apple Pay & Notificações)</h3>
+                <h3><i data-lucide="smartphone"></i> Integração Direta Celular (iPhone / iOS &amp; Android)</h3>
                 <button class="btn-close" onclick="app.closeModal('modal-iphone-sync')"><i data-lucide="x"></i></button>
             </div>
 
@@ -1052,52 +1052,79 @@
                 <div id="iphone-test-result" style="display:none; margin-top:10px; font-size:12px; padding:10px; border-radius:8px; background:rgba(0,0,0,0.4);"></div>
             </div>
 
-            <!-- 3. PASSO A PASSO NO IPHONE (ATALHOS DO IOS) -->
+            <!-- 3. PASSO A PASSO NO CELULAR (IPHONE / IOS & ANDROID) -->
             <div style="padding:16px; border-radius:12px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08);">
-                <h4 style="margin:0 0 12px 0; font-size:14px;">3. Como Configurar no seu iPhone (App "Atalhos" — Sem precisar montar JSON!)</h4>
-                <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">
-                    A sua URL acima já termina com <code>&amp;text=</code>. Isso significa que no iPhone você <strong>não precisa</strong> configurar POST nem JSON — basta colar a URL e adicionar a variável no final! Escolha o modo que preferir:
-                </p>
-
-                <div style="margin-bottom:12px; padding:12px; border-radius:10px; background:rgba(0,0,0,0.35);">
-                    <strong style="font-size:13px; color:#38bdf8;">Modo 1 (100% Automático — Pix, Cartão Virtual e Crédito) — Gatilho "Notificação do App"</strong>
-                    <ol style="font-size:12px; color:var(--text-secondary); margin:8px 0 0 18px; line-height:1.65;">
-                        <li>Na aba <strong>Automação</strong> do app Atalhos &rarr; <strong>+</strong> &rarr; escolha o gatilho de <strong>Notificação de App</strong> e marque seus bancos (<strong>Nubank</strong>, <strong>C6 Bank</strong>, etc.).</li>
-                        <li>Adicione a ação <strong>Obter Conteúdo do URL</strong>:
-                            <ul style="margin:4px 0 4px 16px;">
-                                <li><strong>URL:</strong> sua URL do Webhook (sem o <code>&amp;text=</code> no final, igual você usou na Carteira).</li>
-                                <li><strong>Método:</strong> <code>POST</code> | <strong>Pedir Corpo:</strong> <code>JSON</code></li>
-                                <li>Adicione os campos abaixo ligando às variáveis da Notificação:
-                                    <br><code>app</code> = <em>App</em>
-                                    <br><code>titulo</code> = <em>Título</em>
-                                    <br><code>subtitulo</code> = <em>Subtítulo</em>
-                                    <br><code>corpo</code> = <em>Corpo</em>
-                                    <br><code>data</code> = <em>Data</em>
-                                    <br><em>(Opcionais: <code>remetente</code> = Remetente, <code>destinatarios</code> = Destinatários)</em>
-                                </li>
-                            </ul>
-                        </li>
-                    </ol>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                    <h4 style="margin:0; font-size:15px;">3. Como Configurar no Celular (Escolha o Sistema)</h4>
+                    <div style="display:flex; gap:8px;">
+                        <button id="btn-guide-ios" class="btn btn-primary btn-sm" onclick="app.switchMobileGuideOS('ios')">🍎 iPhone (iOS)</button>
+                        <button id="btn-guide-android" class="btn btn-outline btn-sm" onclick="app.switchMobileGuideOS('android')">🤖 Android</button>
+                    </div>
                 </div>
 
-                <div style="margin-bottom:12px; padding:12px; border-radius:10px; background:rgba(0,0,0,0.35);">
-                    <strong style="font-size:13px; color:#10b981;">Modo 2 (Por Voz / Siri ou Digitação) — "E aí Siri, Lançar no Nexus"</strong>
-                    <ol style="font-size:12px; color:var(--text-secondary); margin:8px 0 0 18px; line-height:1.65;">
-                        <li>No app <strong>Atalhos</strong> &rarr; aba <strong>Atalhos</strong> &rarr; toque em <strong>+</strong> e dê o nome <strong>Lançar no Nexus</strong>.</li>
-                        <li>Adicione apenas 2 ações:
-                            <ul style="margin:4px 0 4px 16px;">
-                                <li>1ª ação: <strong>Solicitar Entrada</strong> (Pergunta: <em>"Qual foi o gasto?"</em> — ex.: <em>"iFood 48 e 90 no C6"</em> ou <em>"Mercado 150 reais no Nubank"</em>).</li>
-                                <li>2ª ação: <strong>Obter Conteúdo de URL</strong> &rarr; cole sua URL acima e, logo após <code>&amp;text=</code>, insira a variável <strong>Entrada Fornecida</strong>.</li>
-                            </ul>
-                        </li>
-                    </ol>
+                <!-- GUIA IPHONE (IOS) -->
+                <div id="mobile-guide-ios">
+                    <div style="margin-bottom:12px; padding:14px; border-radius:10px; background:rgba(0,0,0,0.35);">
+                        <strong style="font-size:13.5px; color:#38bdf8;">Modo 1 (100% Automático — Pix, Cartão Virtual e Crédito) — Gatilho "Notificação do App"</strong>
+                        <ol style="font-size:12.5px; color:var(--text-secondary); margin:8px 0 0 18px; line-height:1.65;">
+                            <li>Na aba <strong>Automação</strong> do app Atalhos &rarr; <strong>+</strong> &rarr; escolha o gatilho de <strong>Notificação de App</strong> e marque seus bancos (<strong>Nubank</strong>, <strong>C6 Bank</strong>, <strong>Santander</strong>, <strong>Itaú</strong>, etc.).</li>
+                            <li>Adicione a ação <strong>Obter Conteúdo do URL</strong>:
+                                <ul style="margin:4px 0 4px 16px;">
+                                    <li><strong>URL:</strong> cole a sua URL do Webhook copiada no item 1 acima.</li>
+                                    <li><strong>Método:</strong> <code>POST</code> | <strong>Pedir Corpo:</strong> <code>JSON</code></li>
+                                    <li>Adicione os campos abaixo ligando às variáveis da Notificação:
+                                        <br><code>app</code> = <em>App</em> | <code>titulo</code> = <em>Título</em> | <code>subtitulo</code> = <em>Subtítulo</em> | <code>corpo</code> = <em>Corpo</em> | <code>data</code> = <em>Data</em>
+                                        <br><em>(Opcionais: <code>remetente</code> = Remetente, <code>destinatarios</code> = Destinatários)</em>
+                                    </li>
+                                </ul>
+                            </li>
+                        </ol>
+                    </div>
+
+                    <div style="padding:14px; border-radius:10px; background:rgba(0,0,0,0.35);">
+                        <strong style="font-size:13.5px; color:#a78bfa;">Modo 2 (Apple Pay por Aproximação) — Gatilho "Carteira"</strong>
+                        <ol style="font-size:12.5px; color:var(--text-secondary); margin:8px 0 0 18px; line-height:1.65;">
+                            <li>Na aba <strong>Automação</strong> &rarr; <strong>+</strong> &rarr; escolha <strong>Carteira</strong> (<em>"Quando Qualquer Cartão for aproximado"</em>).</li>
+                            <li>Adicione a ação <strong>Obter Conteúdo do URL</strong> (Método <code>POST</code>, Corpo <code>JSON</code>) com os 3 campos:
+                                <br><code>merchant</code> = <em>Comerciante</em> | <code>amount</code> = <em>Valor</em> | <code>card</code> = <em>Cartão ou Tíquete</em>.
+                            </li>
+                        </ol>
+                    </div>
                 </div>
 
-                <div style="padding:12px; border-radius:10px; background:rgba(0,0,0,0.35);">
-                    <strong style="font-size:13px; color:#a78bfa;">Modo 3 (Apple Pay por Aproximação) — Gatilho "Carteira" ou "Mensagem (SMS)"</strong>
-                    <p style="font-size:12px; color:var(--text-secondary); margin:6px 0 0 0; line-height:1.6;">
-                        No iOS em Português, o gatilho do Apple Pay fica na aba inferior <strong>Automação</strong> (ícone de relógio) &rarr; botão <strong>+</strong> &rarr; role até <strong>Carteira</strong> (ícone da Apple Wallet, <em>"Ao tocar um cartão ou passe da Carteira"</em> — exige iOS 17.4+) ou <strong>Mensagem</strong> (para SMS de compra aprovada do banco). Dentro dele, basta usar a ação <strong>Obter Conteúdo de URL</strong> colando sua URL + os dados da entrada!
-                    </p>
+                <!-- GUIA ANDROID (MACRODROID) -->
+                <div id="mobile-guide-android" style="display:none;">
+                    <div style="margin-bottom:12px; padding:14px; border-radius:10px; background:rgba(0,0,0,0.35); border:1px solid rgba(16, 185, 129, 0.25);">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                            <strong style="font-size:13.5px; color:#34d399;">🤖 Captura 100% Automática no Android via MacroDroid (Gratuito na Play Store)</strong>
+                            <button class="btn btn-success btn-sm" onclick="app.copyAndroidMacrodroidJson()">📋 Copiar JSON Pronto p/ MacroDroid</button>
+                        </div>
+                        <p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 8px 0;">
+                            No Android, uma única macro captura <strong>tudo</strong> automaticamente em segundo plano: compras no crédito, cartão virtual, aproximação (<strong>Carteira do Google / Google Pay</strong>) e <strong>Pix</strong>!
+                        </p>
+                        <ol style="font-size:12.5px; color:var(--text-secondary); margin:8px 0 0 18px; line-height:1.7;">
+                            <li>Instale o app gratuito <strong>MacroDroid</strong> na Google Play Store e toque em <strong>Adicionar Macro (+)</strong>.</li>
+                            <li><strong>Gatilhos (Bloco Vermelho &rarr; +):</strong>
+                                <ul style="margin:4px 0 4px 16px;">
+                                    <li>Vá em <strong>Eventos do Dispositivo &rarr; Notificação &rarr; Notificação Recebida &rarr; Selecionar Aplicativo(s)</strong>.</li>
+                                    <li>Marque todos os seus apps de banco (<strong>Nubank</strong>, <strong>C6 Bank</strong>, <strong>Santander / Way</strong>, <strong>Itaú</strong>, <strong>Inter</strong>, <strong>Bradesco</strong>, <strong>BB</strong>, <strong>PicPay</strong>, <strong>Mercado Pago</strong>) e também a <strong>Carteira do Google (Google Wallet)</strong>.</li>
+                                </ul>
+                            </li>
+                            <li><strong>Ações (Bloco Azul &rarr; +):</strong>
+                                <ul style="margin:4px 0 4px 16px;">
+                                    <li>Vá em <strong>Aplicativos &rarr; Abrir Site / Solicitação HTTP (HTTP Request)</strong>.</li>
+                                    <li><strong>Método de Solicitação:</strong> <code>POST</code></li>
+                                    <li><strong>URL:</strong> cole a sua URL do Webhook copiada no item 1 acima.</li>
+                                    <li>Toque na aba superior <strong>Corpo de Conteúdo (Content Body)</strong>:
+                                        <br>&bull; <strong>Tipo de Conteúdo:</strong> <code>application/json</code>
+                                        <br>&bull; <strong>Texto do Corpo:</strong> clique no botão verde <em>"📋 Copiar JSON Pronto p/ MacroDroid"</em> acima e cole o texto abaixo:
+                                        <pre id="android-macrodroid-json-preview" style="margin:6px 0 0 0; padding:8px 10px; border-radius:6px; background:rgba(0,0,0,0.55); color:#34d399; font-family:monospace; font-size:11.5px; overflow-x:auto;">{"app":"{not_app_name}","pacote":"{not_app_package}","titulo":"{not_title}","subtitulo":"{not_sub_text}","corpo":"{not_text}"}</pre>
+                                    </li>
+                                </ul>
+                            </li>
+                            <li>Dê o nome <strong>"Nexus Finance Sync"</strong> e salve a macro. Pronto! Sempre que chegar uma notificação de compra ou Pix no Android, ela cai automaticamente no seu Nexus Finance!</li>
+                        </ol>
+                    </div>
                 </div>
             </div>
 

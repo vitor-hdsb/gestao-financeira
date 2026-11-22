@@ -216,7 +216,29 @@ async function runTests() {
     assert.equal(n9.valorTotal, 48);
     assert.equal(n9.cardLast4, '8431');
     assert.equal(n9.descricao, 'FABIANA GONCALV');
-    console.log('✓ notificationParser.js (iPhone Sync + Notificações Nativas iOS) passou em todos os testes');
+
+    // Testes Android (MacroDroid / Tasker + Carteira do Google / Google Pay)
+    const nAndroidWallet = parseBankNotification({
+        not_app_name: 'Carteira do Google',
+        not_app_package: 'com.google.android.apps.walletnfcrel',
+        not_title: 'PADARIA PÃO QUENTE',
+        not_text: 'R$ 36,50 com Mastercard •••• 8431'
+    });
+    assert.equal(nAndroidWallet.valorTotal, 36.5);
+    assert.equal(nAndroidWallet.descricao, 'PADARIA PÃO QUENTE');
+    assert.equal(nAndroidWallet.cardLast4, '8431');
+    assert.equal(nAndroidWallet.categoria, 'Alimentação');
+
+    const nAndroidPkg = parseBankNotification({
+        pacote: 'com.nu.production',
+        titulo: 'Transferência enviada',
+        corpo: 'Você enviou um Pix de R$ 90,00 para Posto Ipiranga.'
+    });
+    assert.equal(nAndroidPkg.bankHint, 'Nubank');
+    assert.equal(nAndroidPkg.paymentChannel, 'conta');
+    assert.equal(nAndroidPkg.valorTotal, 90);
+    assert.equal(nAndroidPkg.categoria, 'Transporte');
+    console.log('✓ notificationParser.js (iPhone Sync + Android MacroDroid/Google Wallet) passou em todos os testes');
 
     // 11. Testes do Motor Nexus AI Advisor (aiAdvisor.js)
     const mockStateForAi = {

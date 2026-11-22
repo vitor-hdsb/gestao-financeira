@@ -1498,6 +1498,37 @@ class NexusApp {
         }
     }
 
+    switchMobileGuideOS(os = 'ios') {
+        const iosBox = document.getElementById('mobile-guide-ios');
+        const andBox = document.getElementById('mobile-guide-android');
+        const btnIos = document.getElementById('btn-guide-ios');
+        const btnAnd = document.getElementById('btn-guide-android');
+        if (os === 'android') {
+            if (iosBox) iosBox.style.display = 'none';
+            if (andBox) andBox.style.display = 'block';
+            if (btnIos) btnIos.className = 'btn btn-outline btn-sm';
+            if (btnAnd) btnAnd.className = 'btn btn-primary btn-sm';
+        } else {
+            if (iosBox) iosBox.style.display = 'block';
+            if (andBox) andBox.style.display = 'none';
+            if (btnIos) btnIos.className = 'btn btn-primary btn-sm';
+            if (btnAnd) btnAnd.className = 'btn btn-outline btn-sm';
+        }
+    }
+
+    copyAndroidMacrodroidJson() {
+        const jsonStr = '{"app":"{not_app_name}","pacote":"{not_app_package}","titulo":"{not_title}","subtitulo":"{not_sub_text}","corpo":"{not_text}"}';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(jsonStr).then(() => {
+                state.notice('🤖 JSON para MacroDroid (Android) copiado para a área de transferência!', 'info');
+            }).catch(() => {
+                prompt('Copie o JSON abaixo e cole no Corpo da Solicitação HTTP do MacroDroid:', jsonStr);
+            });
+        } else {
+            prompt('Copie o JSON abaixo e cole no Corpo da Solicitação HTTP do MacroDroid:', jsonStr);
+        }
+    }
+
     regenerateIphoneToken() {
         if (!confirm('Gerar um novo token vai invalidar a URL antiga nos Atalhos do seu iPhone (você precisará colar a nova URL lá). Continuar?')) return;
         state.regenerateWebhookToken();

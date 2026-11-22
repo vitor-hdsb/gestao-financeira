@@ -32,18 +32,18 @@ const CATEGORY_RULES = [
 ];
 
 const BANK_PATTERNS = [
-    { name: 'Nubank', aliases: ['nubank', 'nu', 'roxinho', 'ultravioleta', 'nupagamentos'], re: /\b(nubank|nu\s*pagamentos|nu\s*s\.?a\.?|roxinho|ultravioleta|\bnu\b)\b/i },
-    { name: 'C6', aliases: ['c6', 'c6bank', 'carbon', 'c6carbon'], re: /\b(c6\s*bank|c6\s*carbon|carbon\s*mastercard|banco\s*c6|\bc6\b)\b/i },
-    { name: 'Itaú', aliases: ['itau', 'itaú', 'itaucard', 'personnalite', 'uniclass', 'iti'], re: /\b(itau|itaú|itaucard|personnalit[eé]|uniclass|iti)\b/i },
-    { name: 'Inter', aliases: ['inter', 'bancointer'], re: /\b(banco\s*inter|inter\s*mastercard|\binter\b)\b/i },
-    { name: 'Santander', aliases: ['santander', 'sx', 'unique', 'aadvantage'], re: /\b(santander|sx\b|unique|aadvantage)\b/i },
-    { name: 'Bradesco', aliases: ['bradesco', 'bradescard', 'next'], re: /\b(bradesco|bradescard|next\b)\b/i },
-    { name: 'Banco do Brasil', aliases: ['bb', 'bancodobrasil', 'ourocard', 'brasil'], re: /\b(banco\s*do\s*brasil|ourocard|\bbb\b)\b/i },
-    { name: 'XP', aliases: ['xp', 'xpinvestimentos', 'xpvisa'], re: /\b(xp\s*investimentos|cart[ãa]o\s*xp|xp\s*visa|\bxp\b)\b/i },
-    { name: 'BTG', aliases: ['btg', 'btgpactual'], re: /\b(btg\s*pactual|\bbtg\b)\b/i },
-    { name: 'Mercado Pago', aliases: ['mercadopago', 'mp'], re: /\b(mercado\s*pago|mercadopago)\b/i },
-    { name: 'PicPay', aliases: ['picpay'], re: /\b(picpay)\b/i },
-    { name: 'Caixa', aliases: ['caixa', 'cef'], re: /\b(caixa\s*econ[ôo]mica|\bcaixa\b)\b/i }
+    { name: 'Nubank', aliases: ['nubank', 'nu', 'roxinho', 'ultravioleta', 'nupagamentos'], re: /\b(nubank|com\.nu\.production|nu\s*pagamentos|nu\s*s\.?a\.?|roxinho|ultravioleta|\bnu\b)\b/i },
+    { name: 'C6', aliases: ['c6', 'c6bank', 'carbon', 'c6carbon'], re: /\b(c6\s*bank|com\.c6bank\.app|c6\s*carbon|carbon\s*mastercard|banco\s*c6|\bc6\b)\b/i },
+    { name: 'Itaú', aliases: ['itau', 'itaú', 'itaucard', 'personnalite', 'uniclass', 'iti'], re: /\b(itau|itaú|com\.itau|itaucard|personnalit[eé]|uniclass|iti)\b/i },
+    { name: 'Inter', aliases: ['inter', 'bancointer'], re: /\b(banco\s*inter|br\.com\.intermedium|inter\s*mastercard|\binter\b)\b/i },
+    { name: 'Santander', aliases: ['santander', 'sx', 'unique', 'aadvantage', 'way'], re: /\b(santander|com\.santander\.app|br\.com\.santander\.way|sx\b|unique|aadvantage)\b/i },
+    { name: 'Bradesco', aliases: ['bradesco', 'bradescard', 'next'], re: /\b(bradesco|com\.bradesco|bradescard|next\b)\b/i },
+    { name: 'Banco do Brasil', aliases: ['bb', 'bancodobrasil', 'ourocard', 'brasil'], re: /\b(banco\s*do\s*brasil|br\.com\.bb\.android|ourocard|\bbb\b)\b/i },
+    { name: 'XP', aliases: ['xp', 'xpinvestimentos', 'xpvisa'], re: /\b(xp\s*investimentos|com\.xp\.cartoes|br\.com\.xp|cart[ãa]o\s*xp|xp\s*visa|\bxp\b)\b/i },
+    { name: 'BTG', aliases: ['btg', 'btgpactual'], re: /\b(btg\s*pactual|com\.btgpactual|\bbtg\b)\b/i },
+    { name: 'Mercado Pago', aliases: ['mercadopago', 'mp'], re: /\b(mercado\s*pago|mercadopago|com\.mercadopago\.wallet)\b/i },
+    { name: 'PicPay', aliases: ['picpay'], re: /\b(picpay|com\.picpay)\b/i },
+    { name: 'Caixa', aliases: ['caixa', 'cef'], re: /\b(caixa\s*econ[ôo]mica|br\.com\.gabba\.caixa|br\.gov\.caixa|\bcaixa\b)\b/i }
 ];
 
 // Notificações promocionais ou meramente informativas que trazem "R$" mas NÃO são uma transação nova
@@ -159,11 +159,15 @@ function pickField(obj, keys) {
 export function parseBankNotification(input = {}) {
     const payload = typeof input === 'string' ? { text: input } : (input || {});
 
-    // Variáveis nativas do gatilho de Notificação do iOS
-    const notifTitle = pickField(payload, ['titulo', 'título', 'title']);
-    const notifSubtitle = pickField(payload, ['subtitulo', 'subtítulo', 'subtitle']);
-    const notifBody = pickField(payload, ['corpo', 'body', 'conteudo', 'conteúdo', 'conteudoAssociado', 'associatedContent']);
-    const notifApp = pickField(payload, ['app', 'aplicativo', 'application']);
+    // Variáveis nativas do gatilho de Notificação do iOS e do Android (MacroDroid / Tasker / Notification Forwarder)
+    const notifTitle = pickField(payload, ['titulo', 'título', 'title', 'not_title', 'notification_title', 'android.title']);
+    const notifSubtitle = pickField(payload, ['subtitulo', 'subtítulo', 'subtitle', 'subtext', 'not_sub_text', 'notification_subtext']);
+    const notifBody = pickField(payload, ['corpo', 'body', 'conteudo', 'conteúdo', 'conteudoAssociado', 'associatedContent', 'not_big_text', 'big_text', 'not_text', 'notification_text', 'android.bigText', 'android.text', 'ticker', 'not_ticker']);
+    const notifPackage = pickField(payload, ['pacote', 'package', 'package_name', 'not_app_package', 'app_package']);
+    const notifApp = [
+        pickField(payload, ['app', 'aplicativo', 'application', 'app_name', 'not_app_name']),
+        notifPackage
+    ].filter(Boolean).join(' ').trim();
     const notifSender = pickField(payload, ['remetente', 'sender']);
     const notifRecipients = pickField(payload, ['destinatarios', 'destinatários', 'destinatario', 'recipients']);
     const notifName = pickField(payload, ['nome', 'name']);
@@ -281,6 +285,16 @@ export function parseBankNotification(input = {}) {
             if (m && m[1]) {
                 descricao = m[1].replace(/,?\s*aprovad[ao]s?$/i, '').replace(/^[\s\-:,.;]+|[\s\-:,.;]+$/g, '').trim();
                 if (descricao) break;
+            }
+        }
+
+        // Se veio da Carteira do Google / Google Pay no Android, muitas vezes o nome da loja vem puro no Título
+        // (ex.: titulo="PADARIA CENTRAL", corpo="R$ 48,90 com Mastercard •••• 8431")
+        if (!descricao && notifTitle) {
+            const isGenericTitle = /^(compra|transa[çc][ãa]o|pagamento|transfer[êe]ncia|pix|aviso|alerta|notifica[çc][ãa]o|carteira|google\s*pay|google\s*wallet|apple\s*pay|nubank|c6|santander|ita[úu]|inter|bradesco|banco\s*do\s*brasil|picpay|mercado\s*pago)/i.test(notifTitle.trim())
+                || /R\$\s*\d/i.test(notifTitle);
+            if (!isGenericTitle && notifTitle.trim().length >= 2) {
+                descricao = notifTitle.trim();
             }
         }
 

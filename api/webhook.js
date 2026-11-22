@@ -34,10 +34,17 @@ export default async function handler(req, res) {
     try {
         let body = req.body || {};
         if (typeof body === 'string') {
+            const trimmed = body.trim();
+            // Sanitiza quebras de linha literais que o MacroDroid/Tasker no Android pode injetar dentro de strings JSON
+            const sanitizedJson = trimmed.replace(/\r?\n/g, ' ');
             try {
-                body = JSON.parse(body);
+                body = JSON.parse(sanitizedJson);
             } catch (_) {
-                body = { text: body };
+                if (trimmed.includes('=') && !trimmed.startsWith('{')) {
+                    body = Object.fromEntries(new URLSearchParams(trimmed));
+                } else {
+                    body = { text: trimmed };
+                }
             }
         }
 
