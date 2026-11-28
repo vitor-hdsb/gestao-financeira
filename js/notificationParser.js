@@ -214,7 +214,7 @@ export function parseBankNotification(input = {}) {
         if (/\b(pix\s+recebido|recebeu\s+um\s+pix|transfer[êe]ncia\s+recebida|voc[êe]\s+recebeu|valor\s+recebido|dep[óo]sito\s+recebido|pagamento\s+recebido|estorno\s+de|reembolso)\b/i.test(checkText)) {
             entryType = 'receita';
             paymentChannel = 'conta';
-        } else if (/\b(pix\s+enviado|transfer[êe]ncia\s+pix|transfer[êe]ncia\s+enviada|enviou\s+um\s+pix|voc[êe]\s+enviou|realizou\s+um\s+pix|pix\s+realizado|compra\s+no\s+d[ée]bito|no\s+d[ée]bito|d[ée]bito\s+aprovad[ao]|boleto\s+pago|pagamento\s+de\s+boleto|pagamento\s+efetuado|d[ée]bito\s+autom[áa]tico)\b/i.test(checkText)) {
+        } else if (/\b(d[ée]bito|conta\s+corrente|pix\s+enviado|transfer[êe]ncia\s+pix|transfer[êe]ncia\s+enviada|transfer[êe]ncia\s+realizada|enviou\s+um\s+pix|voc[êe]\s+enviou|realizou\s+um\s+pix|pix\s+realizado|pix\s+para|boleto\s+pago|pagamento\s+de\s+boleto|pagamento\s+efetuado|pagamento\s+realizado|saque)\b/i.test(checkText) && !/\bpix\s+no\s+cr[ée]dito\b/i.test(checkText)) {
             entryType = 'despesa';
             paymentChannel = 'conta';
         } else if (/\b(cr[ée]dito|cart[ãa]o|virtual|fatura|parcela|aproxima[çc][ãa]o|apple\s*pay)\b/i.test(checkText)) {

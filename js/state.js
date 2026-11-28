@@ -389,30 +389,16 @@ class StateManager {
             const matchedCard = pickBest(this.data.cartoes);
             if (matchedCard) return matchedCard.id;
 
+            // Se o usuário NÃO tem cartão de crédito desse banco (ex.: Itaú), mas TEM Conta Corrente desse banco,
+            // vincula diretamente à Conta Corrente (Débito) em vez de criar um cartão de crédito inexistente!
+            const matchedConta = pickBest(this.data.contas);
+            if (matchedConta) return matchedConta.id;
+
             const padrao = this.data.config.webhookCartaoPadrao;
             if (padrao && this.data.cartoes.some(c => c.id === padrao)) return padrao;
 
-            // Se identificou claramente um banco novo que ainda não existe nos cartões, cria o cartão dele para não misturar faturas
-            if (tx.bankHint) {
-                const newCardId = 'card_' + Date.now() + Math.random().toString(36).slice(2, 5);
-                const colorMap = { Nubank: 'purple', C6: 'black', Bradesco: 'red', Santander: 'red', 'Itaú': 'orange', Inter: 'orange' };
-                const isSantander = /santander/i.test(tx.bankHint) || last4 === '8431';
-                this.data.cartoes.push({
-                    id: newCardId,
-                    nome: tx.bankHint,
-                    limite: 5000,
-                    diaFechamento: 5,
-                    diaVencimento: 12,
-                    fechamento: 5,
-                    vencimento: 12,
-                    apelidos: last4 || '',
-                    cor: colorMap[tx.bankHint] || 'blue',
-                    ...(isSantander ? { rateioPadrao: { meu: 40, Rafael: 60 } } : {})
-                });
-                return newCardId;
-            }
-
             if (this.data.cartoes.length > 0) return this.data.cartoes[0].id;
+            if (this.data.contas.length > 0) return this.data.contas[0].id;
 
             const cardName = tx.bankHint ? `Cartão ${tx.bankHint}` : 'Cartão Principal';
             const newCardId = 'card_' + Date.now() + Math.random().toString(36).slice(2, 5);
