@@ -106,7 +106,8 @@ export const tableRenderer = {
             return;
         }
 
-        tbody.innerHTML = receitas.map(r => {
+        const sortedReceitas = [...receitas].sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
+        tbody.innerHTML = sortedReceitas.map(r => {
             total += r.valor;
             const conta = contas.find(c => c.id === r.contaId);
             const contaNome = conta ? `${conta.banco} - ${conta.nome}` : 'Conta Geral';
@@ -309,15 +310,27 @@ export const tableRenderer = {
 
         const sortedGroupNames = Object.keys(groups).sort();
 
+        const getItemTimestamp = (it) => {
+            if (it.createdAtMs) return Number(it.createdAtMs) || 0;
+            const m = String(it.id || '').match(/(\d{13})/);
+            return m ? Number(m[1]) : 0;
+        };
+
         let finalHtml = '';
         
         sortedGroupNames.forEach(gName => {
             const g = groups[gName];
+            // Ordena dentro de cada cartão/conta: mais recentes no topo e mais antigas embaixo
+            g.items.sort((a, b) => {
+                const cmpDate = String(b.data || '').localeCompare(String(a.data || ''));
+                if (cmpDate !== 0) return cmpDate;
+                return getItemTimestamp(b) - getItemTimestamp(a);
+            });
             
             // Render Group Header
             finalHtml += `
                 <tr class="group-header" style="background: rgba(255,255,255,0.05); border-top: 2px solid rgba(255,255,255,0.1); border-bottom: 1px solid rgba(255,255,255,0.1);">
-                    <td colspan="12" style="font-weight: 700; font-size: 1.1rem; padding: 12px 16px; color: var(--text-primary);">
+                    <td colspan="13" style="font-weight: 700; font-size: 1.1rem; padding: 12px 16px; color: var(--text-primary);">
                         ${escapeHtml(g.name)}
                         <span style="float:right; color: var(--text-secondary); font-size: 1rem; font-weight: 500;">Subtotal: ${this.formatCurrency(g.total)}</span>
                     </td>
@@ -652,7 +665,8 @@ export const tableRenderer = {
             return;
         }
 
-        tbody.innerHTML = gastos.map(g => {
+        const sortedGastos = [...gastos].sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')));
+        tbody.innerHTML = sortedGastos.map(g => {
             total += g.valor;
             const badgeBeneficio = g.beneficio === 'VA' 
                 ? `<span class="badge badge-cyan"><i data-lucide="shopping-cart"></i> Vale Alimentação (VA)</span>`
