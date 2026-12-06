@@ -98,7 +98,7 @@ export const tableRenderer = {
         if (!receitas || receitas.length === 0) {
             tbody.innerHTML = `
                 <tr id="row-empty-receitas">
-                    <td colspan="7" class="text-center p-8 text-secondary">Nenhuma receita ou crédito registrado no mês selecionado.</td>
+                    <td colspan="7" class="td-empty text-center p-8 text-secondary">Nenhuma receita ou crédito registrado no mês selecionado.</td>
                 </tr>
             `;
             if (tfoot) tfoot.textContent = 'R$ 0,00';
@@ -117,13 +117,13 @@ export const tableRenderer = {
 
             return `
                 <tr id="row-rec-${r.id}">
-                    <td>${this.formatDate(r.data)}</td>
-                    <td class="font-semibold text-primary">${escapeHtml(r.desc)}</td>
-                    <td><span class="badge badge-info"><i data-lucide="landmark"></i> ${escapeHtml(contaNome)}</span></td>
-                    <td>${escapeHtml(r.cat)}</td>
-                    <td>${badgeTipo}</td>
-                    <td class="text-right font-bold emerald-text text-base">+ ${this.formatCurrency(r.valor)}</td>
-                    <td class="text-center">
+                    <td data-label="Data">${this.formatDate(r.data)}</td>
+                    <td data-label="Descrição" class="font-semibold text-primary">${escapeHtml(r.desc)}</td>
+                    <td data-label="Conta"><span class="badge badge-info"><i data-lucide="landmark"></i> ${escapeHtml(contaNome)}</span></td>
+                    <td data-label="Categoria">${escapeHtml(r.cat)}</td>
+                    <td data-label="Tipo">${badgeTipo}</td>
+                    <td data-label="Valor" class="text-right font-bold emerald-text text-base">+ ${this.formatCurrency(r.valor)}</td>
+                    <td data-label="Ações" class="text-center">
                         <button class="btn btn-icon btn-sm text-danger" onclick="app.deleteReceita('${r.id}')" title="Excluir Entrada">
                             <i data-lucide="trash-2"></i>
                         </button>
@@ -283,7 +283,7 @@ export const tableRenderer = {
         if (itens.length === 0) {
             tbody.innerHTML = `
                 <tr id="row-empty-despesas">
-                    <td colspan="12" class="text-center p-8 text-secondary">Nenhuma despesa ou compra encontrada no período. Clique em "+ Adicionar Compra" para registrar.</td>
+                    <td colspan="13" class="td-empty text-center p-8 text-secondary">Nenhuma despesa ou compra encontrada no período. Clique em "+ Adicionar Compra" para registrar.</td>
                 </tr>
             `;
             if (tfootCompras) tfootCompras.textContent = 'R$ 0,00';
@@ -344,7 +344,7 @@ export const tableRenderer = {
                 const conta = contas ? contas.find(c => c.id === item.cartaoId) : null;
                 
                 // Origem Select
-                let origemSelect = `<select class="inline-edit form-input" style="background:transparent; color:white; border:none; border-bottom:1px solid rgba(255,255,255,0.2); width:130px; font-size:14px;" onchange="app.updateExpenseField('${item.id}', 'cartaoId', this.value)">`;
+                let origemSelect = `<select class="inline-edit form-input inline-field-select" onchange="app.updateExpenseField('${item.id}', 'cartaoId', this.value)">`;
                 origemSelect += `<optgroup label="Contas">`;
                 contas.forEach(c => {
                     const sel = c.id === item.cartaoId ? 'selected' : '';
@@ -360,7 +360,7 @@ export const tableRenderer = {
                 // Cat Select (inclui a categoria atual mesmo que não esteja na lista padrão, ex.: vinda de CSV)
                 const categorias = ['Moradia', 'Alimentação', 'Transporte', 'Saúde', 'Educação', 'Lazer', 'Compras', 'Dívidas', 'Investimentos', 'Outros'];
                 if (item.cat && !categorias.includes(item.cat)) categorias.push(item.cat);
-                let catSelect = `<select class="inline-edit form-input" style="background:transparent; color:white; border:none; border-bottom:1px solid rgba(255,255,255,0.2); width:120px; font-size:14px;" onchange="app.updateExpenseField('${item.id}', 'cat', this.value)">`;
+                let catSelect = `<select class="inline-edit form-input inline-field-cat" onchange="app.updateExpenseField('${item.id}', 'cat', this.value)">`;
                 categorias.forEach(c => {
                     const sel = c === item.cat ? 'selected' : '';
                     catSelect += `<option value="${escapeHtml(c)}" ${sel} style="color:black;">${escapeHtml(c)}</option>`;
@@ -373,7 +373,7 @@ export const tableRenderer = {
                 
                 const n = item.natureza || 'variavel';
                 const badgeNatureza = `
-                    <select class="form-input inline-edit" style="width:115px; font-size:12px; padding:2px; background:transparent; border-bottom:1px solid rgba(255,255,255,0.2);" onchange="app.updateExpenseField('${item.id}', 'natureza', this.value)">
+                    <select class="form-input inline-edit inline-field-nat" onchange="app.updateExpenseField('${item.id}', 'natureza', this.value)">
                         <option value="variavel" ${(n === 'variavel' || n === 'Variável') ? 'selected' : ''}>Variável</option>
                         <option value="fixo_absoluto" ${(n === 'fixo_absoluto' || n === 'Fixo') ? 'selected' : ''}>Fixo Absoluto</option>
                         <option value="fixo_variavel" ${(n === 'fixo_variavel') ? 'selected' : ''}>Fixo Variável</option>
@@ -429,28 +429,28 @@ export const tableRenderer = {
 
                 return `
                     <tr>
-                        <td><input type="date" value="${item.data}" class="form-input inline-edit" style="width:130px; font-size:14px; background:transparent; border-bottom:1px solid rgba(255,255,255,0.2); padding:2px;" onchange="app.updateExpenseField('${item.id}', 'data', this.value)"></td>
-                        <td><input type="text" value="${escapeHtml(item.desc)}" class="form-input inline-edit" style="width:100%; min-width:160px; font-size:14px; background:transparent; border-bottom:1px solid rgba(255,255,255,0.2); padding:2px;" onchange="app.updateExpenseField('${item.id}', 'desc', this.value)"></td>
-                        <td>${badgeDono}</td>
-                        <td>${rateioRsHtml}</td>
-                        <td>${origemSelect}</td>
-                        <td>${catSelect}</td>
-                        <td>${badgeNatureza}</td>
-                        <td>${badgeTipo}</td>
-                        <td class="text-center">${item.parcelas}</td>
-                        <td class="text-right">
-                            <div style="display:flex; justify-content:flex-end; align-items:center;">
+                        <td data-label="Data"><input type="date" value="${item.data}" class="form-input inline-edit inline-field-date" onchange="app.updateExpenseField('${item.id}', 'data', this.value)"></td>
+                        <td data-label="Descrição"><input type="text" value="${escapeHtml(item.desc)}" class="form-input inline-edit inline-field-desc" onchange="app.updateExpenseField('${item.id}', 'desc', this.value)"></td>
+                        <td data-label="Dono">${badgeDono}</td>
+                        <td data-label="Rateio">${rateioRsHtml}</td>
+                        <td data-label="Origem">${origemSelect}</td>
+                        <td data-label="Categoria">${catSelect}</td>
+                        <td data-label="Natureza">${badgeNatureza}</td>
+                        <td data-label="Tipo">${badgeTipo}</td>
+                        <td data-label="Parcelas" class="text-center">${item.parcelas}</td>
+                        <td data-label="Valor Total" class="text-right">
+                            <div style="display:flex; justify-content:flex-end; align-items:center; gap:4px;">
                                 <span>R$</span>
                                 ${(item.natureza === 'fixo_absoluto' || item.natureza === 'fixo_variavel') ? 
-                                `<input type="number" step="0.01" value="${inc.valor.toFixed(2)}" class="form-input inline-edit" style="width:100px; font-size:15px; text-align:right; background:transparent; border-bottom:1px solid rgba(255,255,255,0.2); padding:2px;" onchange="app.updateCompraValorMensal('${item.id}', '${mesReferencia}', this.value)">` :
-                                `<input type="number" step="0.01" value="${item.valorTotal.toFixed(2)}" class="form-input inline-edit" style="width:100px; font-size:15px; text-align:right; background:transparent; border-bottom:1px solid rgba(255,255,255,0.2); padding:2px;" onchange="app.updateExpenseField('${item.id}', 'valorTotal', this.value)">`
+                                `<input type="number" step="0.01" inputmode="decimal" value="${inc.valor.toFixed(2)}" class="form-input inline-edit inline-field-val" onchange="app.updateCompraValorMensal('${item.id}', '${mesReferencia}', this.value)">` :
+                                `<input type="number" step="0.01" inputmode="decimal" value="${item.valorTotal.toFixed(2)}" class="form-input inline-edit inline-field-val" onchange="app.updateExpenseField('${item.id}', 'valorTotal', this.value)">`
                                 }
                             </div>
                         </td>
-                        <td class="text-right">${this.formatCurrency(inc.valor)}</td>
-                        <td class="text-center">${statusBadge}</td>
-                        <td>
-                            <div style="display:flex; gap:5px;">
+                        <td data-label="Valor Mês" class="text-right">${this.formatCurrency(inc.valor)}</td>
+                        <td data-label="Status" class="text-center">${statusBadge}</td>
+                        <td data-label="Ações">
+                            <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
                                 ${actionQuitacao}
                                 ${actionRecorrencia}
                                 <button class="btn btn-icon btn-sm text-rose-500" onclick="app.deleteCompra('${item.id}')" title="Excluir (apaga também os meses anteriores)"><i data-lucide="trash-2"></i></button>
@@ -558,7 +558,7 @@ export const tableRenderer = {
         if (!investimentos || investimentos.length === 0) {
             tbody.innerHTML = `
                 <tr id="row-empty-investimentos">
-                    <td colspan="7" class="text-center p-8 text-secondary">Nenhum ativo ou investimento cadastrado na carteira.</td>
+                    <td colspan="7" class="td-empty text-center p-8 text-secondary">Nenhum ativo ou investimento cadastrado na carteira.</td>
                 </tr>
             `;
             if (tfootInv) tfootInv.textContent = 'R$ 0,00';
@@ -575,13 +575,13 @@ export const tableRenderer = {
 
             return `
                 <tr id="row-inv-${inv.id}">
-                    <td>${this.formatDate(inv.data)}</td>
-                    <td class="font-semibold text-primary">${escapeHtml(inv.nome)}</td>
-                    <td><span class="badge badge-violet"><i data-lucide="shield-check"></i> ${escapeHtml(inv.tipo)}</span></td>
-                    <td class="text-right">${taxa.toFixed(2)}% a.m.</td>
-                    <td class="text-right font-bold violet-text">${this.formatCurrency(inv.valor)}</td>
-                    <td class="text-right font-bold emerald-text">+ ${this.formatCurrency(rendMensal)} / mês</td>
-                    <td class="text-center">
+                    <td data-label="Data">${this.formatDate(inv.data)}</td>
+                    <td data-label="Ativo" class="font-semibold text-primary">${escapeHtml(inv.nome)}</td>
+                    <td data-label="Tipo"><span class="badge badge-violet"><i data-lucide="shield-check"></i> ${escapeHtml(inv.tipo)}</span></td>
+                    <td data-label="Taxa (a.m.)" class="text-right">${taxa.toFixed(2)}% a.m.</td>
+                    <td data-label="Valor Aplicado" class="text-right font-bold violet-text">${this.formatCurrency(inv.valor)}</td>
+                    <td data-label="Rend. Mensal" class="text-right font-bold emerald-text">+ ${this.formatCurrency(rendMensal)} / mês</td>
+                    <td data-label="Ações" class="text-center">
                         <button class="btn btn-icon btn-sm text-danger" onclick="app.deleteInvestimento('${inv.id}')" title="Excluir Ativo">
                             <i data-lucide="trash-2"></i>
                         </button>
@@ -657,7 +657,7 @@ export const tableRenderer = {
         if (!gastos || gastos.length === 0) {
             tbody.innerHTML = `
                 <tr id="row-empty-vavr">
-                    <td colspan="6" class="text-center p-8 text-secondary">Nenhum gasto com benefício registrado neste mês.</td>
+                    <td colspan="6" class="td-empty text-center p-8 text-secondary">Nenhum gasto com benefício registrado neste mês.</td>
                 </tr>
             `;
             if (tfoot) tfoot.textContent = 'R$ 0,00';
@@ -674,12 +674,12 @@ export const tableRenderer = {
 
             return `
                 <tr id="row-vavr-${g.id}">
-                    <td>${this.formatDate(g.data)}</td>
-                    <td class="font-semibold text-primary">${escapeHtml(g.desc)}</td>
-                    <td>${badgeBeneficio}</td>
-                    <td>${escapeHtml(g.cat || 'Alimentação')}</td>
-                    <td class="text-right font-bold cyan-text text-base">${this.formatCurrency(g.valor)}</td>
-                    <td class="text-center">
+                    <td data-label="Data">${this.formatDate(g.data)}</td>
+                    <td data-label="Local" class="font-semibold text-primary">${escapeHtml(g.desc)}</td>
+                    <td data-label="Benefício">${badgeBeneficio}</td>
+                    <td data-label="Categoria">${escapeHtml(g.cat || 'Alimentação')}</td>
+                    <td data-label="Valor" class="text-right font-bold cyan-text text-base">${this.formatCurrency(g.valor)}</td>
+                    <td data-label="Ações" class="text-center">
                         <button class="btn btn-icon btn-sm text-danger" onclick="app.deleteVaVr('${g.id}')" title="Excluir Gasto">
                             <i data-lucide="trash-2"></i>
                         </button>

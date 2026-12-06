@@ -23,6 +23,7 @@
     --accent-rose-glow: rgba(244, 63, 94, 0.25);
     --accent-blue: #3b82f6;
     --accent-blue-glow: rgba(59, 130, 246, 0.25);
+    --primary-color: #6366f1;
     
     --text-primary: #f8fafc;
     --text-secondary: #94a3b8;
@@ -48,13 +49,20 @@
     -webkit-font-smoothing: antialiased;
 }
 
+html {
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+}
+
 body {
     background-color: var(--bg-primary);
     color: var(--text-primary);
     min-height: 100vh;
+    min-height: 100dvh;
     overflow-x: hidden;
     position: relative;
     line-height: 1.65; /* Maior respiro na leitura de textos */
+    -webkit-tap-highlight-color: transparent;
 }
 
 .bg-glow {
@@ -366,6 +374,12 @@ body {
     width: 100%; background: rgba(0, 0, 0, 0.35); border: 1px solid transparent;
     color: white; padding: 8px 12px; border-radius: 8px; font-size: 0.92rem; outline: none; transition: var(--transition-fast);
 }
+.data-table .inline-field-date { width: 130px; font-size: 14px; background: transparent; border-bottom: 1px solid rgba(255,255,255,0.2); padding: 2px; }
+.data-table .inline-field-desc { width: 100%; min-width: 160px; font-size: 14px; background: transparent; border-bottom: 1px solid rgba(255,255,255,0.2); padding: 2px; }
+.data-table .inline-field-select { width: 130px; font-size: 14px; background: transparent; color: white; border: none; border-bottom: 1px solid rgba(255,255,255,0.2); }
+.data-table .inline-field-cat { width: 120px; font-size: 14px; background: transparent; color: white; border: none; border-bottom: 1px solid rgba(255,255,255,0.2); }
+.data-table .inline-field-nat { width: 115px; font-size: 12px; padding: 2px; background: transparent; border-bottom: 1px solid rgba(255,255,255,0.2); }
+.data-table .inline-field-val { width: 100px; font-size: 15px; text-align: right; background: transparent; border-bottom: 1px solid rgba(255,255,255,0.2); padding: 2px; }
 .data-table input:focus, .data-table select:focus { border-color: var(--accent-cyan); background: var(--bg-input); }
 .table-footer-row td { border-top: 2px solid var(--border-highlight); border-bottom: none; font-size: 1.05rem; padding-top: 22px; }
 
@@ -518,6 +532,11 @@ body {
     display: flex; justify-content: flex-end; gap: 14px; padding-top: 20px; border-top: 1px solid var(--border-color);
 }
 
+.mobile-bottom-nav,
+.mobile-fab {
+    display: none;
+}
+
 @media (max-width: 1150px) {
     .charts-grid { grid-template-columns: 1fr; }
     .col-span-2 { grid-column: span 1; }
@@ -525,11 +544,388 @@ body {
     .compare-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 768px) {
-    .navbar { flex-direction: column; align-items: stretch; padding: 16px; }
-    .nav-tabs { overflow-x: auto; padding-bottom: 10px; }
-    .kpi-grid { grid-template-columns: 1fr; }
-    .benefit-stats { grid-template-columns: 1fr; }
-    .status-banner { flex-direction: column; text-align: center; }
+    .app-container {
+        padding: calc(12px + env(safe-area-inset-top)) 12px calc(94px + env(safe-area-inset-bottom)) 12px;
+        gap: 18px;
+    }
+
+    .navbar {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 14px;
+        border-radius: 18px;
+        gap: 10px;
+    }
+    .navbar .nav-tabs {
+        display: none;
+    }
+    .logo-icon {
+        width: 38px;
+        height: 38px;
+        border-radius: 11px;
+    }
+    .logo-text h1 {
+        font-size: 1.08rem;
+    }
+    .badge-pro {
+        font-size: 0.58rem;
+        padding: 2px 5px;
+    }
+    .nav-actions {
+        width: 100%;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    .month-selector {
+        flex: 1;
+        min-width: 0;
+        padding: 8px 12px;
+    }
+    .month-selector select {
+        width: 100%;
+        font-size: 15px;
+    }
+    .hide-on-xs {
+        display: none;
+    }
+
+    .section-header {
+        margin-bottom: 18px;
+        gap: 10px;
+    }
+    .section-header h2 {
+        font-size: 1.45rem;
+    }
+    .subtitle {
+        font-size: 0.9rem;
+    }
+
+    .card,
+    .chart-card,
+    .table-section,
+    .widget-estrutural,
+    .benefit-card,
+    .compare-box {
+        padding: 18px 16px;
+        border-radius: 18px;
+        margin-bottom: 18px;
+    }
+
+    .kpi-grid,
+    .contas-grid,
+    .credit-cards-grid,
+    .ai-insights-grid,
+    .ai-budgets-grid,
+    .benefit-stats,
+    .form-grid,
+    .rateio-grid,
+    #config-orcamentos-inputs {
+        grid-template-columns: 1fr !important;
+        gap: 14px;
+    }
+    .form-grid > * {
+        grid-column: span 1 !important;
+    }
+
+    .kpi-card {
+        padding: 18px 16px;
+        gap: 14px;
+    }
+    .kpi-icon {
+        width: 50px;
+        height: 50px;
+        border-radius: 14px;
+    }
+    .kpi-value {
+        font-size: 1.5rem;
+    }
+
+    .conta-item,
+    .credit-card-item {
+        padding: 20px 18px;
+        min-height: auto;
+    }
+    .cc-body {
+        margin: 14px 0;
+    }
+
+    .chart-container {
+        height: 245px;
+    }
+    .doughnut-container {
+        height: 250px;
+    }
+
+    .status-banner {
+        flex-direction: column;
+        text-align: center;
+        padding: 20px 16px;
+        gap: 14px;
+        margin-bottom: 20px;
+    }
+    .banner-icon {
+        width: 56px;
+        height: 56px;
+    }
+    .banner-content h3 {
+        font-size: 1.25rem;
+    }
+
+    .table-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        margin-bottom: 16px;
+    }
+    .toolbar-left,
+    .toolbar-right {
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+    .search-box {
+        width: 100%;
+    }
+    .search-box input {
+        width: 100%;
+    }
+    .toolbar-right .btn {
+        width: 100%;
+    }
+
+    /* Evita zoom automático do Safari iOS ao focar inputs */
+    input,
+    select,
+    textarea,
+    .form-input,
+    .form-select,
+    .form-select-sm {
+        font-size: 16px !important;
+    }
+
+    /* Tabelas em formato de cards confortáveis no celular */
+    .table-responsive {
+        overflow-x: visible;
+    }
+    .data-table,
+    .data-table thead,
+    .data-table tbody,
+    .data-table tfoot,
+    .data-table tr,
+    .data-table th,
+    .data-table td {
+        display: block;
+        width: 100%;
+    }
+    .data-table thead {
+        display: none;
+    }
+    .data-table tbody tr {
+        background: rgba(15, 23, 42, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 14px;
+        padding: 12px 14px;
+        margin-bottom: 12px;
+    }
+    .data-table tbody tr.group-header {
+        background: rgba(6, 182, 212, 0.12) !important;
+        border: 1px solid rgba(6, 182, 212, 0.3) !important;
+        padding: 10px 14px;
+        margin-top: 8px;
+    }
+    .data-table tbody tr.group-header td {
+        display: flex !important;
+        flex-direction: column;
+        align-items: flex-start !important;
+        gap: 4px;
+        padding: 0 !important;
+        border: none !important;
+        font-size: 0.98rem !important;
+    }
+    .data-table tbody tr.group-header td span {
+        float: none !important;
+        font-size: 0.9rem !important;
+        color: var(--accent-cyan) !important;
+        font-weight: 700 !important;
+    }
+    .data-table tbody td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 7px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        text-align: right;
+    }
+    .data-table tbody td:last-child {
+        border-bottom: none;
+        padding-top: 10px;
+        justify-content: flex-end;
+    }
+    .data-table tbody td[data-label]::before {
+        content: attr(data-label);
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        text-align: left;
+        flex-shrink: 0;
+    }
+    .data-table tbody td.td-empty {
+        display: block;
+        text-align: center;
+        padding: 20px 10px;
+        border-bottom: none;
+    }
+    .data-table tbody td.td-empty::before {
+        display: none;
+    }
+    .data-table .inline-field-date,
+    .data-table .inline-field-desc,
+    .data-table .inline-field-select,
+    .data-table .inline-field-cat,
+    .data-table .inline-field-nat,
+    .data-table .inline-field-val {
+        width: auto;
+        min-width: 0;
+        max-width: 65%;
+        text-align: right;
+    }
+    .data-table .inline-field-desc {
+        max-width: 72%;
+    }
+    .data-table tfoot .table-footer-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid var(--border-highlight);
+        border-radius: 14px;
+        padding: 12px 14px;
+    }
+    .data-table tfoot .table-footer-row td {
+        width: auto;
+        border: none;
+        padding: 2px 4px;
+        font-size: 0.95rem;
+    }
+
+    /* Modais confortáveis no iPhone */
+    .modal-overlay {
+        padding: calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom)) 10px;
+        align-items: flex-end;
+    }
+    .modal-card {
+        padding: 20px 16px;
+        border-radius: 22px;
+        max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        max-width: 100% !important;
+    }
+    .modal-header {
+        margin-bottom: 16px;
+        padding-bottom: 12px;
+    }
+    .modal-header h3 {
+        font-size: 1.15rem;
+    }
+    .btn-close {
+        min-width: 40px;
+        min-height: 40px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .modal-footer,
+    .modal-footer-wrap {
+        flex-direction: column-reverse;
+        align-items: stretch !important;
+        gap: 10px;
+    }
+    .modal-footer .btn {
+        width: 100%;
+    }
+    .mobile-stack-row {
+        flex-direction: column;
+        align-items: stretch !important;
+        width: 100%;
+    }
+    .mobile-stack-row > input,
+    .mobile-stack-row > select,
+    .mobile-stack-row > button {
+        width: 100% !important;
+    }
+
+    /* Barra inferior fixa estilo app iOS */
+    .mobile-bottom-nav {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 950;
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 4px;
+        padding: 8px 8px calc(8px + env(safe-area-inset-bottom)) 8px;
+        background: rgba(10, 15, 29, 0.92);
+        backdrop-filter: blur(22px);
+        -webkit-backdrop-filter: blur(22px);
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.55);
+    }
+    .mobile-bottom-nav .tab-btn {
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 3px;
+        padding: 7px 4px;
+        font-size: 0.7rem;
+        border-radius: 12px;
+        min-height: 50px;
+        border: 1px solid transparent;
+    }
+    .mobile-bottom-nav .tab-btn svg {
+        width: 19px;
+        height: 19px;
+    }
+    .mobile-bottom-nav .tab-btn.active {
+        border-color: rgba(6, 182, 212, 0.45);
+        background: linear-gradient(135deg, rgba(6, 182, 212, 0.24), rgba(139, 92, 246, 0.24));
+    }
+
+    /* Botão flutuante de lançamento rápido no polegar */
+    .mobile-fab {
+        position: fixed;
+        right: 16px;
+        bottom: calc(80px + env(safe-area-inset-bottom));
+        z-index: 940;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 54px;
+        height: 54px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+        color: white;
+        box-shadow: 0 10px 28px rgba(6, 182, 212, 0.45);
+        cursor: pointer;
+        transition: transform 0.15s ease;
+    }
+    .mobile-fab:active {
+        transform: scale(0.93);
+    }
+
+    #cloud-notice-banner {
+        left: 12px !important;
+        right: 12px !important;
+        bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+        max-width: none !important;
+    }
 }
 
 /* Slicers de Categoria */

@@ -106,7 +106,16 @@ class NexusApp {
         this._initialized = false;
         this.setupNoticeBanner();
         this.setupAuth();
+        this.registerServiceWorker();
         if (window.lucide) window.lucide.createIcons();
+    }
+
+    registerServiceWorker() {
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(() => {});
+            });
+        }
     }
 
     setupNoticeBanner() {
@@ -226,12 +235,24 @@ class NexusApp {
     }
 
     setupEventListeners() {
-        // Navegação de Abas
+        // Navegação de Abas (Desktop + Bottom Bar Mobile)
         document.querySelectorAll('.tab-btn').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 const targetTab = e.currentTarget.getAttribute('data-tab');
                 this.switchTab(targetTab);
             });
+        });
+
+        // Botão flutuante de lançamento rápido no mobile
+        document.getElementById('mobile-quick-add-btn')?.addEventListener('click', () => {
+            const activePane = document.querySelector('.tab-pane.active');
+            if (activePane?.id === 'tab-receitas') {
+                this.openModal('modal-receita');
+            } else {
+                window.__currentRateio = { 'meu': 100 };
+                this.updateRateioBadge('modal-compra-rateio-badge', window.__currentRateio);
+                this.openModal('modal-compra');
+            }
         });
 
         // Seletor Global de Mês
@@ -546,19 +567,19 @@ class NexusApp {
 
             return `
                 <tr>
-                    <td>${escapeHtml(item.date)}</td>
-                    <td>${escapeHtml(item.description)}${parcBadge}</td>
-                    <td class="${item.type === 'credito' ? 'text-success' : 'rose-text'}">
+                    <td data-label="Data">${escapeHtml(item.date)}</td>
+                    <td data-label="Descrição">${escapeHtml(item.description)}${parcBadge}</td>
+                    <td data-label="Valor" class="${item.type === 'credito' ? 'text-success' : 'rose-text'}">
                         ${item.type === 'credito' ? '+' : '-'} R$ ${item.amount.toFixed(2).replace('.', ',')}
                     </td>
-                    <td>${actionHtml}</td>
-                    <td>
-                        <div style="display:flex; flex-direction:column; gap:5px;">
+                    <td data-label="Ação / Status">${actionHtml}</td>
+                    <td data-label="Dono (Rateio)">
+                        <div style="display:flex; flex-direction:column; gap:5px; align-items:flex-end;">
                             <button type="button" class="btn btn-outline btn-sm" onclick="app.openRateioModal(${item.idx})" ${disabled}><i data-lucide="percent"></i> Configurar</button>
                             <span id="csv-rateio-badge-${item.idx}" class="badge badge-info" style="font-size: 11px;">${rateioStr}</span>
                         </div>
                     </td>
-                    <td style="text-align:center; vertical-align:middle;">
+                    <td data-label="Remover" style="text-align:center; vertical-align:middle;">
                         <button type="button" class="btn btn-outline btn-sm rose-text" onclick="app.removeCsvItem(${item.idx})" title="Excluir Transação">
                             <i data-lucide="trash-2"></i>
                         </button>
@@ -585,6 +606,10 @@ class NexusApp {
             if (pane.id === `tab-${tabId}`) pane.classList.add('active');
             else pane.classList.remove('active');
         });
+
+        if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
 
         setTimeout(() => {
             chartRenderer.updateAllCharts(state.data);
