@@ -52,11 +52,12 @@ function makeDefaultState() {
         },
         vavrGastos: [],
         pessoasPorMes: {},
-        webhookPendentes: []
+        webhookPendentes: [],
+        webhookNotificacoes: []
     };
 }
 
-const ARRAY_KEYS = ['contas', 'receitas', 'cartoes', 'despesas', 'investimentos', 'vavrGastos', 'webhookPendentes'];
+const ARRAY_KEYS = ['contas', 'receitas', 'cartoes', 'despesas', 'investimentos', 'vavrGastos', 'webhookPendentes', 'webhookNotificacoes'];
 
 /**
  * Normaliza qualquer dado vindo da nuvem / localStorage / backup JSON:
@@ -492,13 +493,44 @@ class StateManager {
         }
 
         const defaultRateio = tx.rateio || this.getRateioPadraoOrigem(origemId);
+        if (!Array.isArray(this.data.webhookNotificacoes)) this.data.webhookNotificacoes = [];
+
+        const pushNotificacao = (mode, txId) => {
+            const existsNotif = inboxId && this.data.webhookNotificacoes.some(n => n.inboxId === inboxId);
+            if (existsNotif) return;
+            this.data.webhookNotificacoes.unshift({
+                id: 'whn_' + Date.now() + Math.random().toString(36).slice(2, 6),
+                inboxId: inboxId || null,
+                txId: txId || null,
+                mode,
+                entryType,
+                paymentChannel,
+                descricao,
+                valorTotal,
+                valorParcela,
+                parcelas,
+                categoria,
+                data,
+                origemId,
+                bankHint: tx.bankHint || '',
+                cardLabel: tx.cardLabel || '',
+                rawText: tx.rawText || '',
+                validada: false,
+                createdAt: new Date().toISOString()
+            });
+            if (this.data.webhookNotificacoes.length > 100) {
+                this.data.webhookNotificacoes = this.data.webhookNotificacoes.slice(0, 100);
+            }
+        };
 
         if (this.data.config.webhookModo === 'revisar') {
             if (!Array.isArray(this.data.webhookPendentes)) this.data.webhookPendentes = [];
             const exists = inboxId && this.data.webhookPendentes.some(p => p.inboxId === inboxId);
+            let pendingId = null;
             if (!exists) {
+                pendingId = 'wh_' + Date.now() + Math.random().toString(36).slice(2, 6);
                 this.data.webhookPendentes.unshift({
-                    id: 'wh_' + Date.now() + Math.random().toString(36).slice(2, 6),
+                    id: pendingId,
                     inboxId: inboxId || null,
                     entryType,
                     paymentChannel,
@@ -515,11 +547,12 @@ class StateManager {
                     rateio: defaultRateio
                 });
             }
+            pushNotificacao('revisar', pendingId);
             return { mode: 'revisar', summary };
         }
 
         // Modo direto: grava imediatamente em Receitas ou Despesas
-        this._commitWebhookItem({
+        const createdTxId = this._commitWebhookItem({
             entryType,
             paymentChannel,
             descricao,
@@ -531,6 +564,7 @@ class StateManager {
             origemId,
             rateio: defaultRateio
         });
+        pushNotificacao('direto', createdTxId);
 
         return { mode: 'direto', summary };
     }
@@ -544,8 +578,9 @@ class StateManager {
             this._ensurePessoasFromRateio(item.data.slice(0, 7), resolvedRateio);
         }
         if (item.entryType === 'receita') {
+            const newId = 'rec_' + Date.now() + Math.random().toString(36).slice(2, 6);
             this.data.receitas.unshift({
-                id: 'rec_' + Date.now() + Math.random().toString(36).slice(2, 6),
+                id: newId,
                 desc: item.descricao,
                 valor: item.valorTotal,
                 data: item.data,
@@ -554,9 +589,11 @@ class StateManager {
                 cat: item.categoria || 'Reembolso/Outros',
                 origem: 'iphone'
             });
+            return newId;
         } else {
+            const newId = 'desp_' + Date.now() + Math.random().toString(36).slice(2, 6);
             this.data.despesas.unshift({
-                id: 'desp_' + Date.now() + Math.random().toString(36).slice(2, 6),
+                id: newId,
                 desc: item.descricao,
                 valorTotal: item.valorTotal,
                 valorParcela: item.valorParcela,
@@ -573,6 +610,7 @@ class StateManager {
                 origem: 'iphone',
                 createdAtMs: Date.now()
             });
+            return newId;
         }
     }
 
@@ -581,22 +619,89 @@ class StateManager {
         const idx = this.data.webhookPendentes.findIndex(p => p.id === id);
         if (idx === -1) return;
         const item = { ...this.data.webhookPendentes[idx], ...overrides };
-        this._commitWebhookItem(item);
+        const createdTxId = this._commitWebhookItem(item);
         this.data.webhookPendentes.splice(idx, 1);
+        if (Array.isArray(this.data.webhookNotificacoes)) {
+            const notif = this.data.webhookNotificacoes.find(n => n.txId === id || (item.inboxId && n.inboxId === item.inboxId));
+            if (notif) {
+                notif.validada = true;
+                notif.mode = 'aprovado';
+                notif.txId = createdTxId;
+            }
+        }
         this.save();
     }
 
     aprovarTodosWebhookPendentes() {
         if (!Array.isArray(this.data.webhookPendentes) || this.data.webhookPendentes.length === 0) return;
         this.batch(() => {
-            this.data.webhookPendentes.forEach(item => this._commitWebhookItem(item));
+            this.data.webhookPendentes.forEach(item => {
+                const createdTxId = this._commitWebhookItem(item);
+                if (Array.isArray(this.data.webhookNotificacoes)) {
+                    const notif = this.data.webhookNotificacoes.find(n => n.txId === item.id || (item.inboxId && n.inboxId === item.inboxId));
+                    if (notif) {
+                        notif.validada = true;
+                        notif.mode = 'aprovado';
+                        notif.txId = createdTxId;
+                    }
+                }
+            });
             this.data.webhookPendentes = [];
         });
     }
 
     descartarWebhookPendente(id) {
         if (!Array.isArray(this.data.webhookPendentes)) return;
+        const item = this.data.webhookPendentes.find(p => p.id === id);
         this.data.webhookPendentes = this.data.webhookPendentes.filter(p => p.id !== id);
+        if (Array.isArray(this.data.webhookNotificacoes)) {
+            const notif = this.data.webhookNotificacoes.find(n => n.txId === id || (item?.inboxId && n.inboxId === item.inboxId));
+            if (notif) {
+                notif.validada = true;
+                notif.mode = 'descartado';
+            }
+        }
+        this.save();
+    }
+
+    validarWebhookNotificacao(id) {
+        if (!Array.isArray(this.data.webhookNotificacoes)) return;
+        const notif = this.data.webhookNotificacoes.find(n => n.id === id);
+        if (notif) {
+            notif.validada = true;
+            this.save();
+        }
+    }
+
+    validarTodasWebhookNotificacoes() {
+        if (!Array.isArray(this.data.webhookNotificacoes)) return;
+        this.data.webhookNotificacoes.forEach(n => {
+            if (n.mode !== 'revisar') n.validada = true;
+        });
+        this.save();
+    }
+
+    limparWebhookNotificacoesValidadas() {
+        if (!Array.isArray(this.data.webhookNotificacoes)) return;
+        this.data.webhookNotificacoes = this.data.webhookNotificacoes.filter(n => !n.validada);
+        this.save();
+    }
+
+    removerWebhookNotificacao(id, excluirLancamento = false) {
+        if (!Array.isArray(this.data.webhookNotificacoes)) return;
+        const notif = this.data.webhookNotificacoes.find(n => n.id === id);
+        if (!notif) return;
+        if (excluirLancamento && notif.txId && notif.mode !== 'revisar') {
+            if (notif.entryType === 'receita') {
+                this.data.receitas = this.data.receitas.filter(r => r.id !== notif.txId);
+            } else {
+                this.data.despesas = this.data.despesas.filter(d => d.id !== notif.txId);
+            }
+        }
+        if (notif.mode === 'revisar' && notif.txId && Array.isArray(this.data.webhookPendentes)) {
+            this.data.webhookPendentes = this.data.webhookPendentes.filter(p => p.id !== notif.txId);
+        }
+        this.data.webhookNotificacoes = this.data.webhookNotificacoes.filter(n => n.id !== id);
         this.save();
     }
 

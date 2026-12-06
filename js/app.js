@@ -42,7 +42,8 @@ import {
     AlertTriangle,
     Info,
     Check,
-    Smartphone
+    Smartphone,
+    Bell
 } from 'lucide';
 import { state } from './state.js';
 import { calcEngine, valorMeu } from './calculations.js';
@@ -91,7 +92,8 @@ const APP_ICONS = {
     AlertTriangle,
     Info,
     Check,
-    Smartphone
+    Smartphone,
+    Bell
 };
 
 // Disponibiliza o lucide empacotado globalmente para todos os componentes renderizarem ícones sem depender de CDN
@@ -729,6 +731,7 @@ class NexusApp {
 
         this.populateCategorias();
         this.updateIphoneSyncBadge(data);
+        this.updateNotificacoesBadge(data);
         this.renderAiDashboardInsights(data);
 
         const despRes = calcEngine.filtrarDespesas(data.despesas, mesAtual, 'ALL', 'ALL', 'ALL');
@@ -1433,6 +1436,140 @@ class NexusApp {
         if (modal && modal.classList.contains('active')) {
             this.renderIphoneSyncModal();
         }
+    }
+
+    updateNotificacoesBadge(data = state.data) {
+        const badge = document.getElementById('notif-unread-badge');
+        const notifs = Array.isArray(data.webhookNotificacoes) ? data.webhookNotificacoes : [];
+        const unreadCount = notifs.filter(n => !n.validada).length;
+        if (badge) {
+            if (unreadCount > 0) {
+                badge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+                badge.style.display = 'inline-block';
+            } else {
+                badge.style.display = 'none';
+            }
+        }
+        const modal = document.getElementById('modal-notificacoes');
+        if (modal && modal.classList.contains('active')) {
+            this.renderNotificacoesModal();
+        }
+    }
+
+    openNotificacoesModal() {
+        this.renderNotificacoesModal();
+        this.openModal('modal-notificacoes');
+    }
+
+    renderNotificacoesModal() {
+        const listEl = document.getElementById('notificacoes-list');
+        const summaryEl = document.getElementById('notif-summary-text');
+        if (!listEl) return;
+
+        const notifs = Array.isArray(state.data.webhookNotificacoes) ? state.data.webhookNotificacoes : [];
+        const pendentesCount = notifs.filter(n => !n.validada).length;
+        if (summaryEl) {
+            summaryEl.textContent = pendentesCount > 0
+                ? `${pendentesCount} transaç${pendentesCount === 1 ? 'ão' : 'ões'} pendente${pendentesCount === 1 ? '' : 's'} de validação`
+                : 'Todas as transações validadas';
+        }
+
+        if (notifs.length === 0) {
+            listEl.innerHTML = `<div style="text-align:center; padding:36px 16px; color:var(--text-muted); font-size:13px;">
+                Nenhuma transação recebida pelo Webhook ainda. Quando uma compra ou Pix chegar pela automação, aparecerá aqui para você validar.
+            </div>`;
+            return;
+        }
+
+        const resolveOrigemNome = (origemId, bankHint) => {
+            const card = (state.data.cartoes || []).find(c => c.id === origemId);
+            if (card) return `💳 ${card.nome} - Crédito`;
+            const conta = (state.data.contas || []).find(c => c.id === origemId);
+            if (conta) return `🏦 ${conta.nome} - Conta`;
+            return bankHint ? `🏦 ${bankHint}` : 'Origem automática';
+        };
+
+        listEl.innerHTML = notifs.map(n => {
+            const isRec = n.entryType === 'receita';
+            const valorFmt = tableRenderer.formatCurrency(n.valorTotal);
+            const parcBadge = n.parcelas > 1 ? ` (${n.parcelas}x de ${tableRenderer.formatCurrency(n.valorParcela)})` : '';
+            const origemNome = resolveOrigemNome(n.origemId, n.bankHint);
+
+            let statusBadge = '';
+            if (n.mode === 'revisar' && !n.validada) {
+                statusBadge = `<span class="badge" style="font-size:10px; background:rgba(245,158,11,0.18); color:#fbbf24; border:1px solid rgba(245,158,11,0.35);">Aguardando aprovação</span>`;
+            } else if (n.mode === 'descartado') {
+                statusBadge = `<span class="badge" style="font-size:10px; background:rgba(148,163,184,0.15); color:#94a3b8;">Descartada</span>`;
+            } else if (n.validada) {
+                statusBadge = `<span class="badge" style="font-size:10px; background:rgba(16,185,129,0.16); color:#34d399;">✓ Validada</span>`;
+            } else {
+                statusBadge = `<span class="badge" style="font-size:10px; background:rgba(56,189,248,0.16); color:#38bdf8;">Nova (não validada)</span>`;
+            }
+
+            let actionsHtml = '';
+            if (n.mode === 'revisar' && !n.validada && n.txId) {
+                actionsHtml = `
+                    <button class="btn btn-success btn-sm" onclick="app.aprovarItemIphone('${escapeHtml(n.txId)}')">Aprovar</button>
+                    <button class="btn btn-outline btn-sm text-danger" onclick="app.descartarItemIphone('${escapeHtml(n.txId)}')">Descartar</button>
+                `;
+            } else if (!n.validada) {
+                actionsHtml = `
+                    <button class="btn btn-success btn-sm" onclick="app.validarNotificacao('${escapeHtml(n.id)}')">✓ Validar</button>
+                    <button class="btn btn-outline btn-sm text-danger" title="Excluir lançamento e notificação" onclick="app.excluirNotificacao('${escapeHtml(n.id)}', true)">Excluir</button>
+                `;
+            } else {
+                actionsHtml = `
+                    <button class="btn btn-outline btn-sm" style="opacity:0.7;" title="Remover do histórico" onclick="app.excluirNotificacao('${escapeHtml(n.id)}', false)">Remover</button>
+                `;
+            }
+
+            return `
+                <div style="padding:12px 14px; border-radius:10px; background:${n.validada ? 'rgba(255,255,255,0.03)' : 'rgba(56,189,248,0.06)'}; border:1px solid ${n.validada ? 'rgba(255,255,255,0.08)' : 'rgba(56,189,248,0.28)'}; display:flex; flex-direction:column; gap:8px;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+                        <div style="flex:1; min-width:200px;">
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <span style="font-weight:700; font-size:13.5px;">${isRec ? '🟢' : '🔴'} ${escapeHtml(n.descricao)}</span>
+                                ${statusBadge}
+                            </div>
+                            <div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">
+                                ${tableRenderer.formatDate(n.data)} • ${escapeHtml(origemNome)} • ${escapeHtml(n.categoria)}
+                            </div>
+                            ${n.rawText ? `<div style="font-size:11px; color:var(--text-muted); margin-top:4px; font-style:italic; opacity:0.85;">"${escapeHtml(n.rawText)}"</div>` : ''}
+                        </div>
+                        <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
+                            <div style="font-weight:700; font-size:14.5px;" class="${isRec ? 'emerald-text' : 'rose-text'}">${valorFmt}${parcBadge}</div>
+                            <div style="display:flex; gap:6px;">${actionsHtml}</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    validarNotificacao(id) {
+        state.validarWebhookNotificacao(id);
+        this.renderNotificacoesModal();
+        this.updateNotificacoesBadge();
+    }
+
+    validarTodasNotificacoes() {
+        state.validarTodasWebhookNotificacoes();
+        this.renderNotificacoesModal();
+        this.updateNotificacoesBadge();
+        state.notice('✓ Todas as notificações foram marcadas como validadas!', 'info');
+    }
+
+    limparNotificacoesValidadas() {
+        state.limparWebhookNotificacoesValidadas();
+        this.renderNotificacoesModal();
+        this.updateNotificacoesBadge();
+    }
+
+    excluirNotificacao(id, excluirLancamento = false) {
+        if (excluirLancamento && !confirm('Excluir também o lançamento em Despesas/Receitas?')) return;
+        state.removerWebhookNotificacao(id, excluirLancamento);
+        this.renderNotificacoesModal();
+        this.updateNotificacoesBadge();
     }
 
     openIphoneSyncModal() {
