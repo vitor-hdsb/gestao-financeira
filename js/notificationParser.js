@@ -46,8 +46,11 @@ const BANK_PATTERNS = [
     { name: 'Caixa', aliases: ['caixa', 'cef'], re: /\b(caixa\s*econ[ôo]mica|br\.com\.gabba\.caixa|br\.gov\.caixa|\bcaixa\b)\b/i }
 ];
 
-// Notificações promocionais ou meramente informativas que trazem "R$" mas NÃO são uma transação nova
-const NON_TRANSACTION_PATTERNS = /\b(empr[ée]stimo\s+dispon[íi]vel|empr[ée]stimo\s+pr[ée]-aprovado|cr[ée]dito\s+pr[ée]-aprovado|limite\s+dispon[íi]vel\s+[ée]\s+de|aumente\s+seu\s+limite|sua\s+fatura\s+fechou|fatura\s+fechada|sua\s+fatura\s+vence|fatura\s+dispon[íi]vel|simule\s+agora|invista\s+a\s+partir\s+de|c[óo]digo\s+de\s+verfica[çc][ãa]o|c[óo]digo\s+de\s+acesso)\b/i;
+// Notificações promocionais, benefícios ou informativas que NÃO são uma compra/transação efetivada
+const NON_TRANSACTION_PATTERNS = /\b(empr[ée]stimo\s+(?:dispon[íi]vel|pr[ée]-aprovado|pessoal|consignado)|cr[ée]dito\s+pr[ée]-aprovado|limite\s+(?:dispon[íi]vel\s+[ée]\s+de|aumentou|aprovado|pr[ée]-aprovado)|aumente\s+seu\s+limite|aumento\s+de\s+limite|novo\s+limite|sua\s+fatura\s+(?:fechou|vence|est[áa]\s+(?:dispon[íi]vel|fechada|aberta))|fatura\s+(?:fechada|dispon[íi]vel|em\s+aberto)|lembrete\s+de\s+vencimento|parcelamento\s+de\s+fatura|parcele\s+sua\s+fatura|renegoci(?:e|a[çc][ãa]o)|simule\s+(?:agora|seu)|invista\s+(?:a\s+partir\s+de|agora|em)|rendendo\s+\d+%|\d+%\s+do\s+cdi|c[óo]digo\s+de\s+ver(?:i)?fica[çc][ãa]o|c[óo]digo\s+de\s+seguran[çc]a|c[óo]digo\s+de\s+acesso|chave\s+de\s+seguran[çc]a|novo\s+dispositivo|benef[íi]cios?\s+(?:exclusivos?|do\s+seu|para\s+voc[êe]|dispon[íi]ve(?:l|is)|liberado)|novos?\s+benef[íi]cios?|conhe[çc]a\s+(?:os|seus)\s+benef[íi]cios?|seus\s+benef[íi]cios?|programa\s+de\s+pontos|pontos\s+(?:esfera|livelo|stix|acumulados?|dispon[íi]veis?|a\s+expirar)|resgate\s+(?:seus|de)\s+pontos|cashback\s+(?:de|em|na|no|dispon[íi]vel|liberado|garantido)|ganhe\s+(?:r\$|\d+|cashback|pontos|desconto)|at[ée]\s+\d+%\s+(?:de\s+desconto|off|cashback)|cupom\s+de\s+desconto|oferta\s+(?:especial|imperd[íi]vel|exclusiva|rel[âa]mpago)|promo[çc][ãa]o|black\s+friday|concorra\s+a|sorteio|indique\s+e\s+ganhe|convide\s+(?:seus\s+)?amigos|aproveite\s+(?:essa|esta|a\s+oferta|os\s+benef[íi]cios|para|e\s+garanta)|confira\s+(?:no\s+app|as\s+ofertas|os\s+benef[íi]cios)|saiba\s+mais|n[ãa]o\s+perca|garanta\s+j[áa]|cadastre-se|ative\s+(?:agora|seu\s+benef[íi]cio)|(?:primeira|pr[óo]xima)\s+compra|compra\s+(?:recusada|negada|n[ãa]o\s+autorizada|cancelada)|transa[çc][ãa]o\s+(?:recusada|negada|n[ãa]o\s+autorizada)|saldo\s+insuficiente|cart[ãa]o\s+bloqueado)\b/i;
+
+// Sinais positivos de que a notificação realmente representa uma compra ou movimentação financeira
+const TRANSACTION_SIGNAL_PATTERNS = /\b(compra|compras|aprovad[ao]|debitad[ao]|passou|gasto|lan[çc]amento|estabelecimento|cart[ãa]o\s+(?:final|virtual|de\s+cr[ée]dito|de\s+d[ée]bito)|com\s+final\s+\d{4}|final\s+\d{4}|aproxima[çc][ãa]o|no\s+cr[ée]dito|no\s+d[ée]bito|mastercard|visa|elo|amex|hipercard|apple\s*pay|google\s*pay|pix\s+(?:enviado|recebido|realizado|para|de)|voc[êe]\s+(?:enviou|recebeu|transferiu|pagou)|transfer[êe]ncia\s+(?:enviada|recebida|realizada|pix)|pagamento\s+(?:efetuado|realizado|aprovado|recebido|de\s+boleto)|boleto\s+pago|saque|estorno\s+de|reembolso)\b/i;
 
 export function brTodayISO() {
     try {
@@ -179,10 +182,15 @@ export function parseBankNotification(input = {}) {
         [notifTitle, notifSubtitle, notifBody, explicitText].filter(Boolean).join('. ')
     );
 
-    const isNonTransaction = NON_TRANSACTION_PATTERNS.test(rawText);
-
     const cardField = pickField(payload, ['card', 'cartao', 'cartão', 'banco', 'bank', 'pass']);
     const merchantField = pickField(payload, ['merchant', 'estabelecimento', 'descricao', 'descrição', 'description']);
+    const hasExplicitStructuredPurchase = Boolean(merchantField && (payload.amount ?? payload.valor ?? payload.value));
+    const isWalletApp = /\b(wallet|carteira|google\s*pay|apple\s*pay)\b/i.test(notifApp);
+    const hasTransactionSignal = payload.manual === true
+        || hasExplicitStructuredPurchase
+        || isWalletApp
+        || TRANSACTION_SIGNAL_PATTERNS.test(`${notifTitle} ${notifSubtitle} ${rawText}`);
+    const isNonTransaction = NON_TRANSACTION_PATTERNS.test(rawText) || !hasTransactionSignal;
 
     const combinedContext = [
         notifApp,

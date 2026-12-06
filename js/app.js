@@ -787,26 +787,41 @@ class NexusApp {
 
         let aReceber = 0;
         const detalhesRateio = {};
-        const faturaSantanderPorDono = {};
         const santanderCardIds = new Set(
             (data.cartoes || [])
                 .filter(c => /santander/i.test(c.nome || '') || /8431/.test(c.apelidos || ''))
                 .map(c => c.id)
         );
+        const getOrigemLabel = (origemId) => {
+            const cCartao = (data.cartoes || []).find(c => c.id === origemId);
+            if (cCartao) return `${cCartao.nome} - Crédito`;
+            const cConta = (data.contas || []).find(c => c.id === origemId);
+            if (cConta) return `${cConta.nome} - Conta`;
+            return 'Outros';
+        };
 
         despRes.itens.forEach(d => {
             const rateio = d.rateio || (d.dono ? { [d.dono]: 100 } : { 'meu': 100 });
             const isSantanderCard = santanderCardIds.has(d.cartaoId);
+            const origemKey = d.cartaoId || '_outros';
             for (const rDono in rateio) {
                 if (rDono !== 'meu') {
                     const pct = rateio[rDono];
                     const valDue = d.incidencia.valor * (pct / 100);
                     if (valDue > 0) {
+                        if (!detalhesRateio[rDono]) detalhesRateio[rDono] = {};
+                        if (!detalhesRateio[rDono][origemKey]) {
+                            detalhesRateio[rDono][origemKey] = {
+                                label: getOrigemLabel(d.cartaoId),
+                                isSantander: isSantanderCard,
+                                faturaSantander: 0,
+                                items: []
+                            };
+                        }
                         if (isSantanderCard) {
-                            faturaSantanderPorDono[rDono] = (faturaSantanderPorDono[rDono] || 0) + valDue;
+                            detalhesRateio[rDono][origemKey].faturaSantander += valDue;
                         } else {
-                            if (!detalhesRateio[rDono]) detalhesRateio[rDono] = [];
-                            detalhesRateio[rDono].push({ desc: d.desc, val: valDue });
+                            detalhesRateio[rDono][origemKey].items.push({ desc: d.desc, val: valDue });
                         }
                         aReceber += valDue;
                     }
@@ -814,30 +829,37 @@ class NexusApp {
             }
         });
 
-        for (const rDono in faturaSantanderPorDono) {
-            if (faturaSantanderPorDono[rDono] > 0) {
-                if (!detalhesRateio[rDono]) detalhesRateio[rDono] = [];
-                detalhesRateio[rDono].unshift({ desc: 'Fatura Santander', val: faturaSantanderPorDono[rDono] });
-            }
-        }
-
         let rateiosHtml = '';
         for (const dono in detalhesRateio) {
-            const totalDono = detalhesRateio[dono].reduce((sum, item) => sum + item.val, 0);
-            
-            const itensHtml = detalhesRateio[dono].map(item => 
-                `<div style="display: flex; justify-content: space-between; font-size: 13px; margin-top: 7px; border-bottom: 1px dashed rgba(255,255,255,0.12); padding-bottom: 5px;">
-                    <span class="text-secondary" style="flex: 1; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 12px;" title="${escapeHtml(item.desc)}">${escapeHtml(item.desc)}</span>
-                    <span class="text-primary font-semibold">${tableRenderer.formatCurrency(item.val)}</span>
-                </div>`
-            ).join('');
-            
+            const grupos = Object.values(detalhesRateio[dono]);
+            const totalDono = grupos.reduce((sum, g) => {
+                if (g.isSantander) return sum + g.faturaSantander;
+                return sum + g.items.reduce((s, item) => s + item.val, 0);
+            }, 0);
+
+            const gruposHtml = grupos.map(grupo => {
+                const listaItens = grupo.isSantander
+                    ? [{ desc: 'Fatura Santander', val: grupo.faturaSantander }]
+                    : grupo.items;
+                const itensHtml = listaItens.map(item =>
+                    `<div style="display: flex; justify-content: space-between; font-size: 13px; margin-top: 6px; border-bottom: 1px dashed rgba(255,255,255,0.12); padding-bottom: 5px;">
+                        <span class="text-secondary" style="flex: 1; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 12px;" title="${escapeHtml(item.desc)}">${escapeHtml(item.desc)}</span>
+                        <span class="text-primary font-semibold">${tableRenderer.formatCurrency(item.val)}</span>
+                    </div>`
+                ).join('');
+
+                return `<div style="margin-top: 10px;">
+                    <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent-cyan); margin-bottom: 4px; opacity: 0.9;">${escapeHtml(grupo.label)}</div>
+                    ${itensHtml}
+                </div>`;
+            }).join('');
+
             rateiosHtml += `<div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); padding: 14px 18px; border-radius: 12px; min-width: 250px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 8px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 8px;">
                     <span class="text-secondary font-bold uppercase" style="font-size: 13px; letter-spacing: 0.5px;">${escapeHtml(dono)}</span> 
                     <strong class="text-primary" style="font-size: 16px;">${tableRenderer.formatCurrency(totalDono)}</strong>
                 </div>
-                ${itensHtml}
+                ${gruposHtml}
             </div>`;
         }
 
@@ -1610,7 +1632,12 @@ class NexusApp {
             } else {
                 // Fallback local caso esteja rodando em ambiente de desenvolvimento sem /api/webhook
                 const parsed = parseBankNotification({ text });
-                if (parsed.valorTotal > 0) {
+                if (parsed.ignorado) {
+                    if (resBox) {
+                        resBox.style.color = '#94a3b8';
+                        resBox.textContent = 'ℹ️ Notificação informativa/promocional ignorada automaticamente.';
+                    }
+                } else if (parsed.valorTotal > 0) {
                     state.ingestWebhookTransaction(parsed, 'local_test_' + Date.now());
                     state.save();
                     if (resBox) {
@@ -1625,7 +1652,12 @@ class NexusApp {
             }
         } catch (err) {
             const parsed = parseBankNotification({ text });
-            if (parsed.valorTotal > 0) {
+            if (parsed.ignorado) {
+                if (resBox) {
+                    resBox.style.color = '#94a3b8';
+                    resBox.textContent = 'ℹ️ Notificação informativa/promocional ignorada automaticamente.';
+                }
+            } else if (parsed.valorTotal > 0) {
                 state.ingestWebhookTransaction(parsed, 'local_test_' + Date.now());
                 state.save();
                 if (resBox) {

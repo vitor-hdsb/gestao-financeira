@@ -238,6 +238,34 @@ async function runTests() {
     assert.equal(nAndroidPkg.paymentChannel, 'conta');
     assert.equal(nAndroidPkg.valorTotal, 90);
     assert.equal(nAndroidPkg.categoria, 'Transporte');
+
+    // Testes de filtragem anti-marketing / benefícios / informativos
+    const nMkt1 = parseBankNotification({
+        titulo: 'Benefícios do seu cartão Santander',
+        corpo: 'Aproveite até 50% de desconto e R$ 100 de cashback na sua próxima compra!',
+        app: 'Santander'
+    });
+    assert.equal(nMkt1.ignorado, true, 'Marketing de benefícios e cashback deve ser ignorado');
+
+    const nMkt2 = parseBankNotification({
+        titulo: 'Pontos Esfera',
+        corpo: 'Você acumulou 2.500 pontos Esfera para resgatar hoje. Confira no app!',
+        app: 'Santander'
+    });
+    assert.equal(nMkt2.ignorado, true, 'Notificação de pontos deve ser ignorada');
+
+    const nMkt3 = parseBankNotification({
+        titulo: 'Novidade para você',
+        corpo: 'Seu cartão agora tem sala VIP gratuita 2 vezes ao ano.',
+        app: 'C6 Bank'
+    });
+    assert.equal(nMkt3.ignorado, true, 'Notificação sem sinal de compra deve ser ignorada');
+
+    const nRecused = parseBankNotification({
+        titulo: 'Compra recusada',
+        corpo: 'Compra recusada no cartão final 8431 de R$ 120,00 em LOJA X por saldo insuficiente.'
+    });
+    assert.equal(nRecused.ignorado, true, 'Compra recusada não deve ser importada');
     console.log('✓ notificationParser.js (iPhone Sync + Android MacroDroid/Google Wallet) passou em todos os testes');
 
     // 11. Testes do Motor Nexus AI Advisor (aiAdvisor.js)
