@@ -787,21 +787,39 @@ class NexusApp {
 
         let aReceber = 0;
         const detalhesRateio = {};
+        const faturaSantanderPorDono = {};
+        const santanderCardIds = new Set(
+            (data.cartoes || [])
+                .filter(c => /santander/i.test(c.nome || '') || /8431/.test(c.apelidos || ''))
+                .map(c => c.id)
+        );
 
         despRes.itens.forEach(d => {
             const rateio = d.rateio || (d.dono ? { [d.dono]: 100 } : { 'meu': 100 });
+            const isSantanderCard = santanderCardIds.has(d.cartaoId);
             for (const rDono in rateio) {
                 if (rDono !== 'meu') {
                     const pct = rateio[rDono];
                     const valDue = d.incidencia.valor * (pct / 100);
                     if (valDue > 0) {
-                        if (!detalhesRateio[rDono]) detalhesRateio[rDono] = [];
-                        detalhesRateio[rDono].push({ desc: d.desc, val: valDue });
+                        if (isSantanderCard) {
+                            faturaSantanderPorDono[rDono] = (faturaSantanderPorDono[rDono] || 0) + valDue;
+                        } else {
+                            if (!detalhesRateio[rDono]) detalhesRateio[rDono] = [];
+                            detalhesRateio[rDono].push({ desc: d.desc, val: valDue });
+                        }
                         aReceber += valDue;
                     }
                 }
             }
         });
+
+        for (const rDono in faturaSantanderPorDono) {
+            if (faturaSantanderPorDono[rDono] > 0) {
+                if (!detalhesRateio[rDono]) detalhesRateio[rDono] = [];
+                detalhesRateio[rDono].unshift({ desc: 'Fatura Santander', val: faturaSantanderPorDono[rDono] });
+            }
+        }
 
         let rateiosHtml = '';
         for (const dono in detalhesRateio) {
