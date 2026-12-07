@@ -292,7 +292,7 @@ export const tableRenderer = {
             return;
         }
 
-                        const groups = {};
+        const groups = {};
         itens.forEach(item => {
             const card = cartoes.find(c => c.id === item.cartaoId);
             const conta = contas ? contas.find(c => c.id === item.cartaoId) : null;
@@ -302,10 +302,12 @@ export const tableRenderer = {
             else if (conta) groupName = `🏛️ ${conta.banco} - ${conta.nome} - Débito`;
             
             if (!groups[groupName]) {
-                groups[groupName] = { name: groupName, items: [], total: 0 };
+                groups[groupName] = { name: groupName, isCard: Boolean(card), items: [], totalBruto: 0, totalMeu: 0 };
             }
+            const valBruto = parseFloat(item.incidencia.valor) || 0;
             groups[groupName].items.push(item);
-            groups[groupName].total += valorMeu(item, item.incidencia.valor);
+            groups[groupName].totalBruto += valBruto;
+            groups[groupName].totalMeu += valorMeu(item, valBruto);
         });
 
         const sortedGroupNames = Object.keys(groups).sort();
@@ -327,12 +329,18 @@ export const tableRenderer = {
                 return getItemTimestamp(b) - getItemTimestamp(a);
             });
             
+            const labelBruto = g.isCard ? 'Total Fatura' : 'Total';
             // Render Group Header
             finalHtml += `
                 <tr class="group-header" style="background: rgba(255,255,255,0.05); border-top: 2px solid rgba(255,255,255,0.1); border-bottom: 1px solid rgba(255,255,255,0.1);">
-                    <td colspan="13" style="font-weight: 700; font-size: 1.1rem; padding: 12px 16px; color: var(--text-primary);">
-                        ${escapeHtml(g.name)}
-                        <span style="float:right; color: var(--text-secondary); font-size: 1rem; font-weight: 500;">Subtotal: ${this.formatCurrency(g.total)}</span>
+                    <td colspan="13" style="font-weight: 700; font-size: 1.05rem; padding: 12px 16px; color: var(--text-primary);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                            <span>${escapeHtml(g.name)}</span>
+                            <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 0.95rem; font-weight: 500;">
+                                <span style="color: var(--text-secondary);">${labelBruto} (c/ terceiros): <strong style="color: var(--text-primary);">${this.formatCurrency(g.totalBruto)}</strong></span>
+                                <span style="color: var(--text-secondary);">Somente Meu (s/ terceiros): <strong class="emerald-text">${this.formatCurrency(g.totalMeu)}</strong></span>
+                            </div>
+                        </div>
                     </td>
                 </tr>
             `;
