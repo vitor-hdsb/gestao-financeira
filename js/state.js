@@ -53,11 +53,12 @@ function makeDefaultState() {
         vavrGastos: [],
         pessoasPorMes: {},
         webhookPendentes: [],
-        webhookNotificacoes: []
+        webhookNotificacoes: [],
+        webhookRecusadas: []
     };
 }
 
-const ARRAY_KEYS = ['contas', 'receitas', 'cartoes', 'despesas', 'investimentos', 'vavrGastos', 'webhookPendentes', 'webhookNotificacoes'];
+const ARRAY_KEYS = ['contas', 'receitas', 'cartoes', 'despesas', 'investimentos', 'vavrGastos', 'webhookPendentes', 'webhookNotificacoes', 'webhookRecusadas'];
 
 /**
  * Normaliza qualquer dado vindo da nuvem / localStorage / backup JSON:
@@ -377,15 +378,7 @@ class StateManager {
 
             const padrao = this.data.config.webhookContaPadrao;
             if (padrao && this.data.contas.some(c => c.id === padrao)) return padrao;
-            if (this.data.contas.length > 0) return this.data.contas[0].id;
-
-            const bankName = tx.bankHint || 'Principal';
-            return this.addConta({
-                nome: `Conta ${bankName}`,
-                banco: bankName,
-                saldoInicial: 0,
-                cor: bankName === 'Nubank' ? 'purple' : (bankName === 'C6' ? 'black' : 'blue')
-            });
+            return null;
         } else {
             const matchedCard = pickBest(this.data.cartoes);
             if (matchedCard) return matchedCard.id;
@@ -398,23 +391,8 @@ class StateManager {
             const padrao = this.data.config.webhookCartaoPadrao;
             if (padrao && this.data.cartoes.some(c => c.id === padrao)) return padrao;
 
-            if (this.data.cartoes.length > 0) return this.data.cartoes[0].id;
-            if (this.data.contas.length > 0) return this.data.contas[0].id;
-
-            const cardName = tx.bankHint ? `Cartão ${tx.bankHint}` : 'Cartão Principal';
-            const newCardId = 'card_' + Date.now() + Math.random().toString(36).slice(2, 5);
-            this.data.cartoes.push({
-                id: newCardId,
-                nome: cardName,
-                limite: 5000,
-                diaFechamento: 5,
-                diaVencimento: 12,
-                fechamento: 5,
-                vencimento: 12,
-                apelidos: last4 || '',
-                cor: tx.bankHint === 'Nubank' ? 'purple' : (tx.bankHint === 'C6' ? 'black' : 'blue')
-            });
-            return newCardId;
+            // Não assume o 1º cartão nem cria um cartão fantasma: retorna null para o usuário associar manualmente
+            return null;
         }
     }
 
@@ -466,10 +444,35 @@ class StateManager {
         const categoria = String(tx.categoria || 'Outros').trim();
         const entryType = tx.entryType === 'receita' ? 'receita' : 'despesa';
         const paymentChannel = tx.paymentChannel === 'conta' ? 'conta' : 'cartao';
-        const origemId = tx.origemId || this.resolveWebhookOrigin({ ...tx, entryType, paymentChannel });
 
         const valorFmt = valorTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
         const summary = `${descricao} (${valorFmt})`;
+
+        // Se foi filtrada pelo servidor/parser por não ser uma compra efetivada, registra em webhookRecusadas
+        if (tx.ignorado) {
+            if (!Array.isArray(this.data.webhookRecusadas)) this.data.webhookRecusadas = [];
+            const existsRec = inboxId && this.data.webhookRecusadas.some(r => r.inboxId === inboxId);
+            if (!existsRec) {
+                this.data.webhookRecusadas.unshift({
+                    id: 'whr_' + Date.now() + Math.random().toString(36).slice(2, 6),
+                    inboxId: inboxId || null,
+                    descricao,
+                    valorTotal,
+                    data,
+                    bankHint: tx.bankHint || '',
+                    rawText: tx.rawText || '',
+                    motivo: tx.motivoIgnorado || 'Não é uma compra efetivada',
+                    createdAt: new Date().toISOString()
+                });
+                if (this.data.webhookRecusadas.length > 50) {
+                    this.data.webhookRecusadas = this.data.webhookRecusadas.slice(0, 50);
+                }
+            }
+            return { mode: 'recusado', summary };
+        }
+
+        const origemId = tx.origemId || this.resolveWebhookOrigin({ ...tx, entryType, paymentChannel });
+        const origemNaoIdentificada = !origemId;
         const nowMs = Date.now();
 
         // Deduplicação inteligente (janela de 3 minutos):
@@ -503,6 +506,7 @@ class StateManager {
                 inboxId: inboxId || null,
                 txId: txId || null,
                 mode,
+                origemNaoIdentificada,
                 entryType,
                 paymentChannel,
                 descricao,
@@ -523,7 +527,7 @@ class StateManager {
             }
         };
 
-        if (this.data.config.webhookModo === 'revisar') {
+        if (this.data.config.webhookModo === 'revisar' || origemNaoIdentificada) {
             if (!Array.isArray(this.data.webhookPendentes)) this.data.webhookPendentes = [];
             const exists = inboxId && this.data.webhookPendentes.some(p => p.inboxId === inboxId);
             let pendingId = null;
@@ -541,6 +545,7 @@ class StateManager {
                     categoria,
                     data,
                     origemId,
+                    origemNaoIdentificada,
                     bankHint: tx.bankHint || '',
                     cardLabel: tx.cardLabel || '',
                     rawText: tx.rawText || '',
@@ -702,6 +707,45 @@ class StateManager {
             this.data.webhookPendentes = this.data.webhookPendentes.filter(p => p.id !== notif.txId);
         }
         this.data.webhookNotificacoes = this.data.webhookNotificacoes.filter(n => n.id !== id);
+        this.save();
+    }
+
+    associarOrigemWebhookNotificacao(notifId, selectedOrigemId) {
+        if (!selectedOrigemId || !Array.isArray(this.data.webhookNotificacoes)) return;
+        const notif = this.data.webhookNotificacoes.find(n => n.id === notifId);
+        if (!notif) return;
+        const resolvedRateio = this.getRateioPadraoOrigem(selectedOrigemId);
+
+        if (notif.mode === 'revisar' && notif.txId) {
+            notif.origemId = selectedOrigemId;
+            notif.origemNaoIdentificada = false;
+            this.aprovarWebhookPendente(notif.txId, {
+                origemId: selectedOrigemId,
+                rateio: resolvedRateio
+            });
+            return;
+        }
+
+        if (notif.txId) {
+            if (notif.entryType === 'receita') {
+                const rec = this.data.receitas.find(r => r.id === notif.txId);
+                if (rec) rec.contaId = selectedOrigemId;
+            } else {
+                const desp = this.data.despesas.find(d => d.id === notif.txId);
+                if (desp) {
+                    desp.cartaoId = selectedOrigemId;
+                    desp.rateio = resolvedRateio;
+                }
+            }
+        }
+        notif.origemId = selectedOrigemId;
+        notif.origemNaoIdentificada = false;
+        notif.validada = true;
+        this.save();
+    }
+
+    limparWebhookRecusadas() {
+        this.data.webhookRecusadas = [];
         this.save();
     }
 

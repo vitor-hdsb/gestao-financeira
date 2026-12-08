@@ -1229,8 +1229,17 @@
                 </div>
             </div>
 
-            <div id="notificacoes-list" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-height: 180px; max-height: 60vh; padding-right: 4px;">
+            <div id="notificacoes-list" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-height: 180px; max-height: 45vh; padding-right: 4px;">
             </div>
+
+            <details id="notif-recusadas-section" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.1);">
+                <summary style="cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 700; color: var(--text-secondary);">
+                    <span>🚫 Notificações recusadas automaticamente (<span id="notif-recusadas-count">0</span>)</span>
+                    <button type="button" class="btn btn-outline btn-sm" style="font-size: 11px; padding: 3px 8px;" onclick="event.preventDefault(); app.limparNotificacoesRecusadas()">Limpar recusadas</button>
+                </summary>
+                <div id="notificacoes-recusadas-list" style="margin-top: 10px; max-height: 24vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px;">
+                </div>
+            </details>
 
             <div class="modal-footer" style="margin-top: 14px;">
                 <button class="btn btn-outline" onclick="app.closeModal('modal-notificacoes')">Fechar</button>

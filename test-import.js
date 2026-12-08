@@ -153,16 +153,15 @@ async function runTests() {
     assert.equal(n2.valorParcela, 100);
     assert.equal(n2.bankHint, 'Nubank');
 
+    // Pix / transferências explícitas (não são compra no cartão) devem ser recusadas automaticamente
     const n3 = parseBankNotification('Transferência Pix enviada de R$ 85,50 para Posto Shell');
-    assert.equal(n3.entryType, 'despesa');
-    assert.equal(n3.paymentChannel, 'conta');
-    assert.equal(n3.valorTotal, 85.5);
-    assert.equal(n3.categoria, 'Transporte');
+    assert.equal(n3.ignorado, true, 'Transferência Pix enviada deve ser ignorada');
 
     const n4 = parseBankNotification('Você recebeu um Pix de R$ 1.500,00 de Cliente Freelance');
-    assert.equal(n4.entryType, 'receita');
-    assert.equal(n4.paymentChannel, 'conta');
-    assert.equal(n4.valorTotal, 1500);
+    assert.equal(n4.ignorado, true, 'Pix recebido deve ser ignorado');
+
+    const nPixFeito = parseBankNotification('Feito. Pix enviado R$108,04');
+    assert.equal(nPixFeito.ignorado, true, 'Feito. Pix enviado deve ser ignorado');
 
     const n5 = parseBankNotification({ merchant: 'DROGASIL', amount: 'R$ 64,20', card: 'Nubank' });
     assert.equal(n5.valorTotal, 64.2);
@@ -195,11 +194,7 @@ async function runTests() {
         app: 'Nubank',
         destinatarios: 'Padaria Central'
     });
-    assert.equal(n7.entryType, 'despesa');
-    assert.equal(n7.paymentChannel, 'conta');
-    assert.equal(n7.valorTotal, 75);
-    assert.equal(n7.bankHint, 'Nubank');
-    assert.equal(n7.categoria, 'Alimentação');
+    assert.equal(n7.ignorado, true, 'Transferência Pix enviada deve ser ignorada');
 
     const n8 = parseBankNotification({
         titulo: 'Oferta especial',
@@ -231,15 +226,16 @@ async function runTests() {
 
     const nAndroidPkg = parseBankNotification({
         pacote: 'com.nu.production',
-        titulo: 'Transferência enviada',
-        corpo: 'Você enviou um Pix de R$ 90,00 para Posto Ipiranga.'
+        titulo: 'Compra aprovada no cartão',
+        corpo: 'Compra de R$ 90,00 aprovada em Posto Ipiranga no cartão final 1234.'
     });
     assert.equal(nAndroidPkg.bankHint, 'Nubank');
-    assert.equal(nAndroidPkg.paymentChannel, 'conta');
+    assert.equal(nAndroidPkg.paymentChannel, 'cartao');
     assert.equal(nAndroidPkg.valorTotal, 90);
     assert.equal(nAndroidPkg.categoria, 'Transporte');
+    assert.equal(nAndroidPkg.ignorado, false);
 
-    // Testes de filtragem anti-marketing / benefícios / informativos
+    // Testes de filtragem anti-marketing / benefícios / validações / valores sem cifrão
     const nMkt1 = parseBankNotification({
         titulo: 'Benefícios do seu cartão Santander',
         corpo: 'Aproveite até 50% de desconto e R$ 100 de cashback na sua próxima compra!',
@@ -266,6 +262,33 @@ async function runTests() {
         corpo: 'Compra recusada no cartão final 8431 de R$ 120,00 em LOJA X por saldo insuficiente.'
     });
     assert.equal(nRecused.ignorado, true, 'Compra recusada não deve ser importada');
+
+    const nConfirmacao = parseBankNotification({
+        titulo: 'É você fazendo essa compra?',
+        corpo: 'É você fazendo essa compra? R$97,24 em LOJA TESTE. Responda SIM ou NÃO.'
+    });
+    assert.equal(nConfirmacao.ignorado, true, 'Pedido de confirmação antifraude deve ser ignorado');
+
+    const nCartaoVerif = parseBankNotification({
+        titulo: 'Cartão verificado',
+        corpo: 'Seu cartão final 7048 foi verificado com sucesso.'
+    });
+    assert.equal(nCartaoVerif.ignorado, true, 'Cartão verificado deve ser ignorado');
+    assert.equal(nCartaoVerif.valorTotal, 0, 'Número do cartão sem cifrão não deve virar valor');
+
+    const nSteamId = parseBankNotification({
+        titulo: 'STEAMGAMES',
+        corpo: 'Transação 4259522 atualizada no sistema.'
+    });
+    assert.equal(nSteamId.valorTotal, 0, 'Número de série sem cifrão não deve virar valor');
+
+    const nUsd = parseBankNotification('Compra aprovada em OPENAI de US$ 20.00 no cartão final 8431');
+    assert.equal(nUsd.valorTotal, 20, 'Deve aceitar dólar (US$)');
+    assert.equal(nUsd.ignorado, false);
+
+    const nEur = parseBankNotification('Compra aprovada em ZARA de € 35,50 no cartão final 8431');
+    assert.equal(nEur.valorTotal, 35.5, 'Deve aceitar euro (€)');
+    assert.equal(nEur.ignorado, false);
     console.log('✓ notificationParser.js (iPhone Sync + Android MacroDroid/Google Wallet) passou em todos os testes');
 
     // 11. Testes do Motor Nexus AI Advisor (aiAdvisor.js)

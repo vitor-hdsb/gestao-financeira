@@ -63,31 +63,21 @@ export default async function handler(req, res) {
         }
 
         const parsed = parseBankNotification(payload);
-
-        if (parsed.ignorado) {
-            return res.status(200).json({
-                ok: true,
-                ignorado: true,
-                mensagem: 'ℹ️ Notificação informativa/promocional ignorada automaticamente.'
-            });
-        }
-
-        if (!parsed.valorTotal || parsed.valorTotal <= 0) {
-            return res.status(400).json({
-                ok: false,
-                erro: 'Não foi possível identificar um valor em R$ na mensagem enviada.',
-                textoRecebido: parsed.rawText
-            });
-        }
+        const isRejected = parsed.ignorado || !parsed.valorTotal || parsed.valorTotal <= 0;
+        const motivoIgnorado = parsed.ignorado
+            ? 'Notificação filtrada (não é compra efetivada)'
+            : (!parsed.valorTotal || parsed.valorTotal <= 0 ? 'Sem valor monetário explícito (R$, US$, $, €)' : '');
 
         const firestoreDoc = toFirestoreFields({
             token,
+            ignorado: isRejected,
+            motivoIgnorado,
             entryType: parsed.entryType,
             paymentChannel: parsed.paymentChannel,
             descricao: parsed.descricao,
-            valorTotal: parsed.valorTotal,
-            valorParcela: parsed.valorParcela,
-            parcelas: parsed.parcelas,
+            valorTotal: parsed.valorTotal || 0,
+            valorParcela: parsed.valorParcela || 0,
+            parcelas: parsed.parcelas || 1,
             tipo: parsed.tipo,
             categoria: parsed.categoria,
             natureza: parsed.natureza,
@@ -115,6 +105,14 @@ export default async function handler(req, res) {
                 erro: status === 403
                     ? 'Token do Webhook inválido ou não sincronizado com a nuvem. Abra o Nexus Finance para sincronizar seu token.'
                     : (errData.error?.message || 'Erro ao gravar no Firestore.')
+            });
+        }
+
+        if (isRejected) {
+            return res.status(200).json({
+                ok: true,
+                ignorado: true,
+                mensagem: `ℹ️ Notificação recusada automaticamente: ${motivoIgnorado}`
             });
         }
 

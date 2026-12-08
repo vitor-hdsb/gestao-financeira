@@ -46,11 +46,11 @@ const BANK_PATTERNS = [
     { name: 'Caixa', aliases: ['caixa', 'cef'], re: /\b(caixa\s*econ[ôo]mica|br\.com\.gabba\.caixa|br\.gov\.caixa|\bcaixa\b)\b/i }
 ];
 
-// Notificações promocionais, benefícios ou informativas que NÃO são uma compra/transação efetivada
-const NON_TRANSACTION_PATTERNS = /\b(empr[ée]stimo\s+(?:dispon[íi]vel|pr[ée]-aprovado|pessoal|consignado)|cr[ée]dito\s+pr[ée]-aprovado|limite\s+(?:dispon[íi]vel\s+[ée]\s+de|aumentou|aprovado|pr[ée]-aprovado)|aumente\s+seu\s+limite|aumento\s+de\s+limite|novo\s+limite|sua\s+fatura\s+(?:fechou|vence|est[áa]\s+(?:dispon[íi]vel|fechada|aberta))|fatura\s+(?:fechada|dispon[íi]vel|em\s+aberto)|lembrete\s+de\s+vencimento|parcelamento\s+de\s+fatura|parcele\s+sua\s+fatura|renegoci(?:e|a[çc][ãa]o)|simule\s+(?:agora|seu)|invista\s+(?:a\s+partir\s+de|agora|em)|rendendo\s+\d+%|\d+%\s+do\s+cdi|c[óo]digo\s+de\s+ver(?:i)?fica[çc][ãa]o|c[óo]digo\s+de\s+seguran[çc]a|c[óo]digo\s+de\s+acesso|chave\s+de\s+seguran[çc]a|novo\s+dispositivo|benef[íi]cios?\s+(?:exclusivos?|do\s+seu|para\s+voc[êe]|dispon[íi]ve(?:l|is)|liberado)|novos?\s+benef[íi]cios?|conhe[çc]a\s+(?:os|seus)\s+benef[íi]cios?|seus\s+benef[íi]cios?|programa\s+de\s+pontos|pontos\s+(?:esfera|livelo|stix|acumulados?|dispon[íi]veis?|a\s+expirar)|resgate\s+(?:seus|de)\s+pontos|cashback\s+(?:de|em|na|no|dispon[íi]vel|liberado|garantido)|ganhe\s+(?:r\$|\d+|cashback|pontos|desconto)|at[ée]\s+\d+%\s+(?:de\s+desconto|off|cashback)|cupom\s+de\s+desconto|oferta\s+(?:especial|imperd[íi]vel|exclusiva|rel[âa]mpago)|promo[çc][ãa]o|black\s+friday|concorra\s+a|sorteio|indique\s+e\s+ganhe|convide\s+(?:seus\s+)?amigos|aproveite\s+(?:essa|esta|a\s+oferta|os\s+benef[íi]cios|para|e\s+garanta)|confira\s+(?:no\s+app|as\s+ofertas|os\s+benef[íi]cios)|saiba\s+mais|n[ãa]o\s+perca|garanta\s+j[áa]|cadastre-se|ative\s+(?:agora|seu\s+benef[íi]cio)|(?:primeira|pr[óo]xima)\s+compra|compra\s+(?:recusada|negada|n[ãa]o\s+autorizada|cancelada)|transa[çc][ãa]o\s+(?:recusada|negada|n[ãa]o\s+autorizada)|saldo\s+insuficiente|cart[ãa]o\s+bloqueado)\b/i;
+// Notificações promocionais, benefícios, segurança, validações ou Pix/transferências que NÃO são uma compra efetivada
+const NON_TRANSACTION_PATTERNS = /\b(empr[ée]stimo\s+(?:dispon[íi]vel|pr[ée]-aprovado|pessoal|consignado)|cr[ée]dito\s+pr[ée]-aprovado|limite\s+(?:dispon[íi]vel\s+[ée]\s+de|aumentou|aprovado|pr[ée]-aprovado)|aumente\s+seu\s+limite|aumento\s+de\s+limite|novo\s+limite|sua\s+fatura\s+(?:fechou|vence|est[áa]\s+(?:dispon[íi]vel|fechada|aberta))|fatura\s+(?:fechada|dispon[íi]vel|em\s+aberto)|lembrete\s+de\s+vencimento|parcelamento\s+de\s+fatura|parcele\s+sua\s+fatura|renegoci(?:e|a[çc][ãa]o)|simule\s+(?:agora|seu)|invista\s+(?:a\s+partir\s+de|agora|em)|rendendo\s+\d+%|\d+%\s+do\s+cdi|c[óo]digo\s+de\s+ver(?:i)?fica[çc][ãa]o|c[óo]digo\s+de\s+seguran[çc]a|c[óo]digo\s+de\s+acesso|chave\s+de\s+seguran[çc]a|novo\s+dispositivo|cart[ãa]o\s+verificado|verificado\s+com\s+sucesso|cart[ãa]o\s+adicionado|adicionad[ao]\s+[àa]\s+carteira|[ée]\s+voc[êe]\s+fazendo\s+ess[ae]\s+compra|foi\s+voc[êe]\s+quem\s+fez|voc[êe]\s+reconhece\s+est[ae]\s+compra|reconhece\s+ess[ae]\s+compra|confirme\s+se\s+foi\s+voc[êe]|aprova\s+est[ae]\s+compra|responda\s+sim\s+ou\s+n[ãa]o|valide\s+(?:sua|est[ae])\s+compra|confirme\s+(?:sua|est[ae])\s+compra|suspeita\s+de\s+fraude|compra\s+em\s+an[áa]lise|benef[íi]cios?\s+(?:exclusivos?|do\s+seu|para\s+voc[êe]|dispon[íi]ve(?:l|is)|liberado)|novos?\s+benef[íi]cios?|conhe[çc]a\s+(?:os|seus)\s+benef[íi]cios?|seus\s+benef[íi]cios?|programa\s+de\s+pontos|pontos\s+(?:esfera|livelo|stix|acumulados?|dispon[íi]veis?|a\s+expirar)|resgate\s+(?:seus|de)\s+pontos|cashback\s+(?:de|em|na|no|dispon[íi]vel|liberado|garantido)|ganhe\s+(?:r\$|\d+|cashback|pontos|desconto)|at[ée]\s+\d+%\s+(?:de\s+desconto|off|cashback)|cupom\s+de\s+desconto|oferta\s+(?:especial|imperd[íi]vel|exclusiva|rel[âa]mpago)|promo[çc][ãa]o|black\s+friday|concorra\s+a|sorteio|indique\s+e\s+ganhe|convide\s+(?:seus\s+)?amigos|aproveite\s+(?:essa|esta|a\s+oferta|os\s+benef[íi]cios|para|e\s+garanta)|confira\s+(?:no\s+app|as\s+ofertas|os\s+benef[íi]cios)|saiba\s+mais|n[ãa]o\s+perca|garanta\s+j[áa]|cadastre-se|ative\s+(?:agora|seu\s+benef[íi]cio)|(?:primeira|pr[óo]xima)\s+compra|compra\s+(?:recusada|negada|n[ãa]o\s+autorizada|cancelada)|transa[çc][ãa]o\s+(?:recusada|negada|n[ãa]o\s+autorizada)|saldo\s+insuficiente|cart[ãa]o\s+bloqueado|pix\s+(?:enviado|recebido|realizado|agendado)|transfer[êe]ncia\s+(?:pix|enviada|recebida|realizada)|voc[êe]\s+(?:enviou|recebeu|transferiu)\s+(?:um(?:a)?\s+)?(?:pix|transfer[êe]ncia))\b/i;
 
-// Sinais positivos de que a notificação realmente representa uma compra ou movimentação financeira
-const TRANSACTION_SIGNAL_PATTERNS = /\b(compra|compras|aprovad[ao]|debitad[ao]|passou|gasto|lan[çc]amento|estabelecimento|cart[ãa]o\s+(?:final|virtual|de\s+cr[ée]dito|de\s+d[ée]bito)|com\s+final\s+\d{4}|final\s+\d{4}|aproxima[çc][ãa]o|no\s+cr[ée]dito|no\s+d[ée]bito|mastercard|visa|elo|amex|hipercard|apple\s*pay|google\s*pay|pix\s+(?:enviado|recebido|realizado|para|de)|voc[êe]\s+(?:enviou|recebeu|transferiu|pagou)|transfer[êe]ncia\s+(?:enviada|recebida|realizada|pix)|pagamento\s+(?:efetuado|realizado|aprovado|recebido|de\s+boleto)|boleto\s+pago|saque|estorno\s+de|reembolso)\b/i;
+// Sinais positivos de que a notificação realmente representa uma COMPRA efetivada
+const TRANSACTION_SIGNAL_PATTERNS = /\b(compra|compras|aprovad[ao]|debitad[ao]|passou|gasto|lan[çc]amento|estabelecimento|cart[ãa]o\s+(?:final|virtual|de\s+cr[ée]dito|de\s+d[ée]bito)|com\s+final\s+\d{4}|final\s+\d{4}|aproxima[çc][ãa]o|no\s+cr[ée]dito|no\s+d[ée]bito|mastercard|visa|elo|amex|hipercard|apple\s*pay|google\s*pay)\b/i;
 
 export function brTodayISO() {
     try {
@@ -237,8 +237,8 @@ export function parseBankNotification(input = {}) {
     let valorParcela = valorTotal;
 
     if (rawText) {
-        // Caso A: "3x de R$ 50,00" ou "em 3x de 50,00"
-        const mParcelaValor = rawText.match(/(\d{1,2})\s*x\s*de\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{1,2})?)/i);
+        // Caso A: "3x de R$ 50,00" ou "em 3x de US$ 50.00" (exige símbolo de moeda explícito)
+        const mParcelaValor = rawText.match(/(\d{1,2})\s*x\s*de\s*(?:R\$|US\$|\$|€|BRL|USD|EUR)\s*(\d{1,3}(?:[.,]\d{3})*[.,]\d{1,2}|\d+(?:[.,]\d{1,2})?)/i);
         // Caso B: "R$ 300,00 em 3x" ou "parcelado em 3x" ou "3 parcelas"
         const mEmParcelas = rawText.match(/(?:em|parcelado\s+em)\s+(\d{1,2})\s*(?:x|parcelas?)\b/i)
             || rawText.match(/\b(\d{1,2})\s*x\s+(?:sem\s+juros|no\s+cart[ãa]o|no\s+cr[ée]dito)\b/i);
@@ -253,15 +253,11 @@ export function parseBankNotification(input = {}) {
                 if (p >= 1 && p <= 36) parcelas = p;
             }
             if (valorTotal <= 0) {
-                const normalizedSpeech = rawText.replace(/\b(\d{1,4})\s+e\s+(\d{2})\b/gi, '$1,$2');
-                const mBrl = normalizedSpeech.match(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+(?:[.,]\d{1,2})?)/i)
-                    || normalizedSpeech.match(/BRL\s*(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+(?:[.,]\d{1,2})?)/i)
-                    || normalizedSpeech.match(/\b(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+,\d{1,2})\b/)
-                    || normalizedSpeech.match(/\b(\d+(?:[.,]\d{1,2})?)\s*(?:reais|real)\b/i)
-                    || normalizedSpeech.match(/(?:valor|por|de)\s+(\d+(?:[.,]\d{1,2})?)\b/i)
-                    || normalizedSpeech.match(/\b(\d+(?:[.,]\d{1,2})?)\b/);
-                if (mBrl) {
-                    valorTotal = parseCurrencyNumber(mBrl[1]);
+                // Só aceita valor quando houver cifrão/moeda explícita (R$, US$, $, €, BRL, USD, EUR)
+                // para nunca confundir número de cartão, série ou protocolo com valor de compra.
+                const mCurrency = rawText.match(/(?:R\$|US\$|\$|€|BRL|USD|EUR)\s*(\d{1,3}(?:[.,]\d{3})*[.,]\d{1,2}|\d+(?:[.,]\d{1,2})?)/i);
+                if (mCurrency) {
+                    valorTotal = parseCurrencyNumber(mCurrency[1]);
                 }
             }
             valorParcela = parcelas > 1 ? parseFloat((valorTotal / parcelas).toFixed(2)) : valorTotal;

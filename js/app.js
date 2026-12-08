@@ -1499,76 +1499,155 @@ class NexusApp {
                 : 'Todas as transações validadas';
         }
 
+        const buildOrigensOptions = () => {
+            let opts = '<option value="">Selecione um cartão ou conta...</option>';
+            if ((state.data.cartoes || []).length > 0) {
+                opts += '<optgroup label="Cartões de Crédito">';
+                state.data.cartoes.forEach(c => {
+                    opts += `<option value="${escapeHtml(c.id)}">💳 ${escapeHtml(c.nome)} - Crédito</option>`;
+                });
+                opts += '</optgroup>';
+            }
+            if ((state.data.contas || []).length > 0) {
+                opts += '<optgroup label="Contas / Débito">';
+                state.data.contas.forEach(c => {
+                    opts += `<option value="${escapeHtml(c.id)}">🏦 ${escapeHtml(c.banco)} - ${escapeHtml(c.nome)}</option>`;
+                });
+                opts += '</optgroup>';
+            }
+            return opts;
+        };
+        const origensOptsHtml = buildOrigensOptions();
+
         if (notifs.length === 0) {
-            listEl.innerHTML = `<div style="text-align:center; padding:36px 16px; color:var(--text-muted); font-size:13px;">
-                Nenhuma transação recebida pelo Webhook ainda. Quando uma compra ou Pix chegar pela automação, aparecerá aqui para você validar.
+            listEl.innerHTML = `<div style="text-align:center; padding:32px 16px; color:var(--text-muted); font-size:13px;">
+                Nenhuma transação recebida pelo Webhook ainda. Quando uma compra chegar pela automação, aparecerá aqui para você validar.
             </div>`;
-            return;
+        } else {
+            const resolveOrigemNome = (origemId, bankHint) => {
+                const card = (state.data.cartoes || []).find(c => c.id === origemId);
+                if (card) return `💳 ${card.nome} - Crédito`;
+                const conta = (state.data.contas || []).find(c => c.id === origemId);
+                if (conta) return `🏦 ${conta.nome} - Conta`;
+                return bankHint ? `⚠️ Cartão não associado (${bankHint})` : '⚠️ Cartão não identificado';
+            };
+
+            listEl.innerHTML = notifs.map(n => {
+                const isRec = n.entryType === 'receita';
+                const valorFmt = tableRenderer.formatCurrency(n.valorTotal);
+                const parcBadge = n.parcelas > 1 ? ` (${n.parcelas}x de ${tableRenderer.formatCurrency(n.valorParcela)})` : '';
+                const needsCardAssoc = !n.validada && (n.origemNaoIdentificada || !n.origemId);
+                const origemNome = resolveOrigemNome(n.origemId, n.bankHint);
+
+                let statusBadge = '';
+                if (needsCardAssoc) {
+                    statusBadge = `<span class="badge" style="font-size:10px; background:rgba(239,68,68,0.18); color:#f87171; border:1px solid rgba(239,68,68,0.35);">⚠️ Cartão não identificado</span>`;
+                } else if (n.mode === 'revisar' && !n.validada) {
+                    statusBadge = `<span class="badge" style="font-size:10px; background:rgba(245,158,11,0.18); color:#fbbf24; border:1px solid rgba(245,158,11,0.35);">Aguardando aprovação</span>`;
+                } else if (n.mode === 'descartado') {
+                    statusBadge = `<span class="badge" style="font-size:10px; background:rgba(148,163,184,0.15); color:#94a3b8;">Descartada</span>`;
+                } else if (n.validada) {
+                    statusBadge = `<span class="badge" style="font-size:10px; background:rgba(16,185,129,0.16); color:#34d399;">✓ Validada</span>`;
+                } else {
+                    statusBadge = `<span class="badge" style="font-size:10px; background:rgba(56,189,248,0.16); color:#38bdf8;">Nova (não validada)</span>`;
+                }
+
+                let actionsHtml = '';
+                if (needsCardAssoc) {
+                    actionsHtml = `
+                        <button class="btn btn-outline btn-sm text-danger" onclick="app.descartarItemIphone('${escapeHtml(n.txId || '')}')">Descartar</button>
+                    `;
+                } else if (n.mode === 'revisar' && !n.validada && n.txId) {
+                    actionsHtml = `
+                        <button class="btn btn-success btn-sm" onclick="app.aprovarItemIphone('${escapeHtml(n.txId)}')">Aprovar</button>
+                        <button class="btn btn-outline btn-sm text-danger" onclick="app.descartarItemIphone('${escapeHtml(n.txId)}')">Descartar</button>
+                    `;
+                } else if (!n.validada) {
+                    actionsHtml = `
+                        <button class="btn btn-success btn-sm" onclick="app.validarNotificacao('${escapeHtml(n.id)}')">✓ Validar</button>
+                        <button class="btn btn-outline btn-sm text-danger" title="Excluir lançamento e notificação" onclick="app.excluirNotificacao('${escapeHtml(n.id)}', true)">Excluir</button>
+                    `;
+                } else {
+                    actionsHtml = `
+                        <button class="btn btn-outline btn-sm" style="opacity:0.7;" title="Remover do histórico" onclick="app.excluirNotificacao('${escapeHtml(n.id)}', false)">Remover</button>
+                    `;
+                }
+
+                const assocBoxHtml = needsCardAssoc ? `
+                    <div style="margin-top:6px; padding:8px 10px; border-radius:8px; background:rgba(239,68,68,0.08); border:1px dashed rgba(239,68,68,0.35); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span style="font-size:11.5px; color:#fca5a5;">Esta compra não foi associada a nenhum cartão:</span>
+                        <select id="notif-select-origem-${escapeHtml(n.id)}" class="form-select" style="flex:1; min-width:180px; font-size:12px; padding:5px 8px;">
+                            ${origensOptsHtml}
+                        </select>
+                        <button class="btn btn-primary btn-sm" onclick="app.associarOrigemNotificacao('${escapeHtml(n.id)}')">Associar e Aprovar</button>
+                    </div>
+                ` : '';
+
+                return `
+                    <div style="padding:12px 14px; border-radius:10px; background:${n.validada ? 'rgba(255,255,255,0.03)' : (needsCardAssoc ? 'rgba(239,68,68,0.05)' : 'rgba(56,189,248,0.06)')}; border:1px solid ${n.validada ? 'rgba(255,255,255,0.08)' : (needsCardAssoc ? 'rgba(239,68,68,0.35)' : 'rgba(56,189,248,0.28)')}; display:flex; flex-direction:column; gap:8px;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+                            <div style="flex:1; min-width:200px;">
+                                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                    <span style="font-weight:700; font-size:13.5px;">${isRec ? '🟢' : '🔴'} ${escapeHtml(n.descricao)}</span>
+                                    ${statusBadge}
+                                </div>
+                                <div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">
+                                    ${tableRenderer.formatDate(n.data)} • ${escapeHtml(origemNome)} • ${escapeHtml(n.categoria)}
+                                </div>
+                                ${n.rawText ? `<div style="font-size:11px; color:var(--text-muted); margin-top:4px; font-style:italic; opacity:0.85;">"${escapeHtml(n.rawText)}"</div>` : ''}
+                            </div>
+                            <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
+                                <div style="font-weight:700; font-size:14.5px;" class="${isRec ? 'emerald-text' : 'rose-text'}">${valorFmt}${parcBadge}</div>
+                                <div style="display:flex; gap:6px;">${actionsHtml}</div>
+                            </div>
+                        </div>
+                        ${assocBoxHtml}
+                    </div>
+                `;
+            }).join('');
         }
 
-        const resolveOrigemNome = (origemId, bankHint) => {
-            const card = (state.data.cartoes || []).find(c => c.id === origemId);
-            if (card) return `💳 ${card.nome} - Crédito`;
-            const conta = (state.data.contas || []).find(c => c.id === origemId);
-            if (conta) return `🏦 ${conta.nome} - Conta`;
-            return bankHint ? `🏦 ${bankHint}` : 'Origem automática';
-        };
-
-        listEl.innerHTML = notifs.map(n => {
-            const isRec = n.entryType === 'receita';
-            const valorFmt = tableRenderer.formatCurrency(n.valorTotal);
-            const parcBadge = n.parcelas > 1 ? ` (${n.parcelas}x de ${tableRenderer.formatCurrency(n.valorParcela)})` : '';
-            const origemNome = resolveOrigemNome(n.origemId, n.bankHint);
-
-            let statusBadge = '';
-            if (n.mode === 'revisar' && !n.validada) {
-                statusBadge = `<span class="badge" style="font-size:10px; background:rgba(245,158,11,0.18); color:#fbbf24; border:1px solid rgba(245,158,11,0.35);">Aguardando aprovação</span>`;
-            } else if (n.mode === 'descartado') {
-                statusBadge = `<span class="badge" style="font-size:10px; background:rgba(148,163,184,0.15); color:#94a3b8;">Descartada</span>`;
-            } else if (n.validada) {
-                statusBadge = `<span class="badge" style="font-size:10px; background:rgba(16,185,129,0.16); color:#34d399;">✓ Validada</span>`;
+        // Renderiza seção de notificações recusadas automaticamente
+        const recListEl = document.getElementById('notificacoes-recusadas-list');
+        const recCountEl = document.getElementById('notif-recusadas-count');
+        const recusadas = Array.isArray(state.data.webhookRecusadas) ? state.data.webhookRecusadas : [];
+        if (recCountEl) recCountEl.textContent = String(recusadas.length);
+        if (recListEl) {
+            if (recusadas.length === 0) {
+                recListEl.innerHTML = `<div style="font-size:12px; color:var(--text-muted); padding:8px 0;">Nenhuma notificação recusada automaticamente.</div>`;
             } else {
-                statusBadge = `<span class="badge" style="font-size:10px; background:rgba(56,189,248,0.16); color:#38bdf8;">Nova (não validada)</span>`;
-            }
-
-            let actionsHtml = '';
-            if (n.mode === 'revisar' && !n.validada && n.txId) {
-                actionsHtml = `
-                    <button class="btn btn-success btn-sm" onclick="app.aprovarItemIphone('${escapeHtml(n.txId)}')">Aprovar</button>
-                    <button class="btn btn-outline btn-sm text-danger" onclick="app.descartarItemIphone('${escapeHtml(n.txId)}')">Descartar</button>
-                `;
-            } else if (!n.validada) {
-                actionsHtml = `
-                    <button class="btn btn-success btn-sm" onclick="app.validarNotificacao('${escapeHtml(n.id)}')">✓ Validar</button>
-                    <button class="btn btn-outline btn-sm text-danger" title="Excluir lançamento e notificação" onclick="app.excluirNotificacao('${escapeHtml(n.id)}', true)">Excluir</button>
-                `;
-            } else {
-                actionsHtml = `
-                    <button class="btn btn-outline btn-sm" style="opacity:0.7;" title="Remover do histórico" onclick="app.excluirNotificacao('${escapeHtml(n.id)}', false)">Remover</button>
-                `;
-            }
-
-            return `
-                <div style="padding:12px 14px; border-radius:10px; background:${n.validada ? 'rgba(255,255,255,0.03)' : 'rgba(56,189,248,0.06)'}; border:1px solid ${n.validada ? 'rgba(255,255,255,0.08)' : 'rgba(56,189,248,0.28)'}; display:flex; flex-direction:column; gap:8px;">
-                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
-                        <div style="flex:1; min-width:200px;">
-                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                <span style="font-weight:700; font-size:13.5px;">${isRec ? '🟢' : '🔴'} ${escapeHtml(n.descricao)}</span>
-                                ${statusBadge}
-                            </div>
-                            <div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">
-                                ${tableRenderer.formatDate(n.data)} • ${escapeHtml(origemNome)} • ${escapeHtml(n.categoria)}
-                            </div>
-                            ${n.rawText ? `<div style="font-size:11px; color:var(--text-muted); margin-top:4px; font-style:italic; opacity:0.85;">"${escapeHtml(n.rawText)}"</div>` : ''}
+                recListEl.innerHTML = recusadas.map(r => `
+                    <div style="padding:9px 12px; border-radius:8px; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.07); font-size:12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                            <strong style="color:var(--text-secondary);">${escapeHtml(r.descricao || 'Notificação')}</strong>
+                            <span style="font-size:11px; color:#94a3b8;">${tableRenderer.formatDate(r.data)}</span>
                         </div>
-                        <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
-                            <div style="font-weight:700; font-size:14.5px;" class="${isRec ? 'emerald-text' : 'rose-text'}">${valorFmt}${parcBadge}</div>
-                            <div style="display:flex; gap:6px;">${actionsHtml}</div>
-                        </div>
+                        <div style="font-size:11px; color:#f87171; margin-top:2px;">Motivo: ${escapeHtml(r.motivo || 'Não é uma compra')}</div>
+                        ${r.rawText ? `<div style="font-size:11px; color:var(--text-muted); margin-top:3px; font-style:italic;">"${escapeHtml(r.rawText)}"</div>` : ''}
                     </div>
-                </div>
-            `;
-        }).join('');
+                `).join('');
+            }
+        }
+    }
+
+    associarOrigemNotificacao(notifId) {
+        const sel = document.getElementById(`notif-select-origem-${notifId}`);
+        const selectedOrigemId = sel ? sel.value : '';
+        if (!selectedOrigemId) {
+            state.notice('Selecione um cartão ou conta antes de associar.', 'warning');
+            return;
+        }
+        state.associarOrigemWebhookNotificacao(notifId, selectedOrigemId);
+        this.renderNotificacoesModal();
+        this.updateNotificacoesBadge();
+        this.updateIphoneSyncBadge();
+        state.notice('✅ Compra associada ao cartão/conta com sucesso!', 'info');
+    }
+
+    limparNotificacoesRecusadas() {
+        state.limparWebhookRecusadas();
+        this.renderNotificacoesModal();
+        state.notice('Histórico de notificações recusadas limpo.', 'info');
     }
 
     validarNotificacao(id) {
