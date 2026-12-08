@@ -12,6 +12,14 @@ service cloud.firestore {
                       && request.resource.data.token.size() >= 16
                       && request.resource.data.token == get(/databases/$(database)/documents/users/$(userId)).data.config.webhookToken;
       }
+
+      // Histórico bruto de notificações recebidas pelo Webhook (mantém últimas 30 por 10 dias)
+      match /webhook_logs/{logId} {
+        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow create: if request.resource.data.token is string
+                      && request.resource.data.token.size() >= 16
+                      && request.resource.data.token == get(/databases/$(database)/documents/users/$(userId)).data.config.webhookToken;
+      }
     }
   }
 }

@@ -108,6 +108,28 @@ export default async function handler(req, res) {
             });
         }
 
+        // Grava log bruto completo em users/{uid}/webhook_logs (retido por 10 dias / últimas 30 notificações)
+        const nowMs = Date.now();
+        const sanitizedPayload = { ...payload };
+        if (sanitizedPayload.token) sanitizedPayload.token = '***';
+        const logDoc = toFirestoreFields({
+            token,
+            method: req.method || 'POST',
+            rawPayloadJson: JSON.stringify(sanitizedPayload).slice(0, 8000),
+            parsedJson: JSON.stringify(parsed).slice(0, 4000),
+            ignorado: isRejected,
+            motivoIgnorado,
+            createdAt: new Date(nowMs).toISOString(),
+            createdAtMs: nowMs,
+            expiresAtMs: nowMs + 10 * 24 * 60 * 60 * 1000
+        });
+        const logsUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/users/${encodeURIComponent(uid)}/webhook_logs`;
+        await fetch(logsUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(logDoc)
+        }).catch(() => {});
+
         if (isRejected) {
             return res.status(200).json({
                 ok: true,

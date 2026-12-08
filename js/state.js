@@ -6,7 +6,7 @@
  *       datas em fuso local e exportação segura.
  */
 
-import { db, doc, setDoc, getDoc, collection, deleteDoc, onSnapshot } from './firebase.js';
+import { db, doc, setDoc, getDoc, collection, getDocs, deleteDoc, onSnapshot } from './firebase.js';
 import { localISODate, localMonth, offsetMonth, shiftDateMonths, stripUndefined } from './utils.js';
 import { DEFAULT_CATEGORY_BUDGETS } from './aiAdvisor.js';
 
@@ -290,6 +290,41 @@ class StateManager {
             });
         } catch (err) {
             console.warn('Falha ao iniciar listener webhook_inbox:', err);
+        }
+
+        // Limpeza automática de webhook_logs: mantém apenas as 30 últimas notificações e no máximo 10 dias
+        this.pruneWebhookLogs();
+    }
+
+    async pruneWebhookLogs() {
+        if (!db || !this.userId) return;
+        try {
+            const logsCol = collection(db, 'users', this.userId, 'webhook_logs');
+            const snap = await getDocs(logsCol);
+            if (snap.empty) return;
+
+            const nowMs = Date.now();
+            const entries = snap.docs.map(d => {
+                const data = d.data() || {};
+                return {
+                    id: d.id,
+                    createdAtMs: Number(data.createdAtMs) || 0,
+                    expiresAtMs: Number(data.expiresAtMs) || 0
+                };
+            });
+
+            // Ordena do mais recente para o mais antigo
+            entries.sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+            entries.forEach((entry, idx) => {
+                const expired = entry.expiresAtMs > 0 && entry.expiresAtMs < nowMs;
+                const overLimit = idx >= 30;
+                if (expired || overLimit) {
+                    deleteDoc(doc(db, 'users', this.userId, 'webhook_logs', entry.id)).catch(() => {});
+                }
+            });
+        } catch (err) {
+            console.warn('Falha ao limpar webhook_logs:', err.code || err.message);
         }
     }
 
