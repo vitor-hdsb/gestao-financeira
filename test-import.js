@@ -289,6 +289,24 @@ async function runTests() {
     const nEur = parseBankNotification('Compra aprovada em ZARA de € 35,50 no cartão final 8431');
     assert.equal(nEur.valorTotal, 35.5, 'Deve aceitar euro (€)');
     assert.equal(nEur.ignorado, false);
+
+    const nCarteiraSub = parseBankNotification({
+        titulo: 'Itau',
+        subtitulo: 'MP * Barmeritus',
+        app: 'Carteira',
+        corpo: 'R$ 12,00'
+    });
+    assert.equal(nCarteiraSub.descricao, 'MP * Barmeritus', 'Deve extrair estabelecimento do subtítulo da Carteira');
+    assert.equal(nCarteiraSub.valorTotal, 12);
+    assert.equal(nCarteiraSub.bankHint, 'Itaú');
+    assert.equal(nCarteiraSub.ignorado, false);
+
+    const nIofVolta = parseBankNotification({
+        titulo: 'IOF de Volta',
+        app: 'Nubank',
+        corpo: 'Devolvemos o IOF de R$ 1,15 referente à compra na Steamgames.Com.'
+    });
+    assert.equal(nIofVolta.ignorado, true, 'IOF de Volta não deve ser importado como compra');
     console.log('✓ notificationParser.js (iPhone Sync + Android MacroDroid/Google Wallet) passou em todos os testes');
 
     // 11. Testes do Motor Nexus AI Advisor (aiAdvisor.js)

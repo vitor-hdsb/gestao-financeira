@@ -1565,7 +1565,7 @@ class NexusApp {
                 } else if (!n.validada) {
                     actionsHtml = `
                         <button class="btn btn-success btn-sm" onclick="app.validarNotificacao('${escapeHtml(n.id)}')">✓ Validar</button>
-                        <button class="btn btn-outline btn-sm text-danger" title="Excluir lançamento e notificação" onclick="app.excluirNotificacao('${escapeHtml(n.id)}', true)">Excluir</button>
+                        <button class="btn btn-outline btn-sm text-danger" title="Recusar e excluir lançamento de Despesas/Receitas" onclick="app.excluirNotificacao('${escapeHtml(n.id)}', true)">Recusar</button>
                     `;
                 } else {
                     actionsHtml = `

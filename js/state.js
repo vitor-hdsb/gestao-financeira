@@ -731,11 +731,34 @@ class StateManager {
         if (!Array.isArray(this.data.webhookNotificacoes)) return;
         const notif = this.data.webhookNotificacoes.find(n => n.id === id);
         if (!notif) return;
-        if (excluirLancamento && notif.txId && notif.mode !== 'revisar') {
+        if (excluirLancamento && notif.mode !== 'revisar') {
             if (notif.entryType === 'receita') {
-                this.data.receitas = this.data.receitas.filter(r => r.id !== notif.txId);
+                const beforeLen = this.data.receitas.length;
+                if (notif.txId) {
+                    this.data.receitas = this.data.receitas.filter(r => r.id !== notif.txId);
+                }
+                if (this.data.receitas.length === beforeLen) {
+                    const idx = this.data.receitas.findIndex(r =>
+                        r.origem === 'iphone' &&
+                        r.data === notif.data &&
+                        Math.abs((parseFloat(r.valor) || 0) - (parseFloat(notif.valorTotal) || 0)) < 0.01
+                    );
+                    if (idx !== -1) this.data.receitas.splice(idx, 1);
+                }
             } else {
-                this.data.despesas = this.data.despesas.filter(d => d.id !== notif.txId);
+                const beforeLen = this.data.despesas.length;
+                if (notif.txId) {
+                    this.data.despesas = this.data.despesas.filter(d => d.id !== notif.txId);
+                }
+                if (this.data.despesas.length === beforeLen) {
+                    const idx = this.data.despesas.findIndex(d =>
+                        d.origem === 'iphone' &&
+                        d.data === notif.data &&
+                        Math.abs((parseFloat(d.valorTotal) || 0) - (parseFloat(notif.valorTotal) || 0)) < 0.01 &&
+                        (!notif.descricao || d.desc === notif.descricao)
+                    );
+                    if (idx !== -1) this.data.despesas.splice(idx, 1);
+                }
             }
         }
         if (notif.mode === 'revisar' && notif.txId && Array.isArray(this.data.webhookPendentes)) {
